@@ -54,6 +54,8 @@ jobs:
         run: |
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          elif [ -f debug.keystore ]; then
+            echo "Using the debug.keystore committed with the app (a standard debug key, so updates install over each other)."
           elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=GenSolar PR Test,O=Android,C=US"
           else
