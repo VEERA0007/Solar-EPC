@@ -1,0 +1,12 @@
+[package]
+name = "solar-epc-desktop"
+version = "2.0.0"
+description = "Solar EPC Windows desktop application"
+authors = ["Genesis Powertronics India Pvt. Ltd."]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[dependencies]
+tauri = { version = "2" }

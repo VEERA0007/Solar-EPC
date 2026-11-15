@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Firebase sign-in needs a google-services.json that lists this app's package (com.gensolar.epc).
+// Until that file is added the app still builds, with sign-in switched off.
+def gsFile = file('google-services.json')
+if (gsFile.exists() && gsFile.text.contains('"package_name": "com.gensolar.epc"')) {
+    apply plugin: 'com.google.gms.google-services'
+} else {
+    logger.warn('google-services.json has no com.gensolar.epc client: building without Firebase sign-in')
+}
+
+android {
+    namespace 'com.gensolar.pro'
+    compileSdk 35
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    defaultConfig {
+        applicationId 'com.gensolar.epc'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+}
+
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:34.3.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-firestore'
+    // Firebase Auth 24.x uses ContextCompat.registerReceiver; ensure this API is packaged.
+    implementation 'androidx.core:core:1.15.0'
+}
