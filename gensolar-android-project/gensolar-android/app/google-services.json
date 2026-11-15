@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "1027008644322-rfjiu3j6p4mo9pj3usnq4aa0f8ibpvhc.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gensolar.epc",
+            "certificate_hash": "c9afd93cd8a05c74fd0144c9c72bc47d2c8cde9a"
+          }
+        },
+        {
           "client_id": "1027008644322-phgobc6uqsps2vim359dooj1pfldq9ua.apps.googleusercontent.com",
           "client_type": 3
         }
