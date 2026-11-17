@@ -5,72 +5,12 @@
   'use strict';
   var RAD=Math.PI/180,KEY='gs_epc_place_v1',EPS=1e-9;
 
-  /* ================= engine ================= */
-  function inPoly(p,poly){
-    var c=false,n=poly.length;
-    for(var i=0,j=n-1;i<n;j=i++){
-      var a=poly[i],b=poly[j];
-      if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))c=!c;
-    }
-    return c;
-  }
-  function distPointRect(px,py,r){var dx=Math.max(r.s0-px,0,px-r.s1),dy=Math.max(r.t0-py,0,py-r.t1);return Math.sqrt(dx*dx+dy*dy)}
-  function distPointSeg(px,py,a,b){
-    var vx=b[0]-a[0],vy=b[1]-a[1],l2=vx*vx+vy*vy,t=l2>0?((px-a[0])*vx+(py-a[1])*vy)/l2:0;
-    t=Math.max(0,Math.min(1,t));var dx=px-(a[0]+t*vx),dy=py-(a[1]+t*vy);return Math.sqrt(dx*dx+dy*dy);
-  }
-  function crossesInterior(a,b,r){                 /* Liang-Barsky against the rectangle shrunk by 1e-7 */
-    var e=1e-7,x0=r.s0+e,x1=r.s1-e,y0=r.t0+e,y1=r.t1-e;if(x0>=x1||y0>=y1)return false;
-    var dx=b[0]-a[0],dy=b[1]-a[1],t0=0,t1=1,p=[-dx,dx,-dy,dy],q=[a[0]-x0,x1-a[0],a[1]-y0,y1-a[1]];
-    for(var i=0;i<4;i++){
-      if(Math.abs(p[i])<1e-15){if(q[i]<0)return false}
-      else{var t=q[i]/p[i];if(p[i]<0){if(t>t1)return false;if(t>t0)t0=t}else{if(t<t0)return false;if(t<t1)t1=t}}
-    }
-    return t0<=t1;
-  }
-  function distSegRect(a,b,r){
-    if(crossesInterior(a,b,r))return 0;
-    var d=Math.min(distPointRect(a[0],a[1],r),distPointRect(b[0],b[1],r));
-    d=Math.min(d,distPointSeg(r.s0,r.t0,a,b),distPointSeg(r.s1,r.t0,a,b),distPointSeg(r.s1,r.t1,a,b),distPointSeg(r.s0,r.t1,a,b));
-    return d;
-  }
-  /* An edge that passes through the cell is always a violation, even at zero setback or clearance
-     (distSegRect returns 0 for both "crossing" and "touching", so zero needs the explicit test). */
-  function tooClose(a,b,r,c){return crossesInterior(a,b,r)||distSegRect(a,b,r)<c-EPS}
-  function validCell(r,poly,obs,setback,clear,shade){
-    var cx=(r.s0+r.s1)/2,cy=(r.t0+r.t1)/2;
-    if(!inPoly([cx,cy],poly))return false;
-    var n=poly.length,i;
-    for(i=0;i<n;i++){if(tooClose(poly[i],poly[(i+1)%n],r,setback))return false}
-    for(var k=0;k<obs.length;k++){
-      var o=obs[k],m=o.length;
-      if(inPoly([cx,cy],o))return false;
-      for(i=0;i<m;i++){if(tooClose(o[i],o[(i+1)%m],r,clear))return false}
-    }
-    if(shade)for(k=0;k<shade.length;k++){        /* shadow zones: no overlap, touching allowed, no clearance added */
-      var sp=shade[k],q=sp.length;
-      if(inPoly([cx,cy],sp))return false;
-      for(i=0;i<q;i++){if(tooClose(sp[i],sp[(i+1)%q],r,0))return false}
-    }
-    return true;
-  }
-  /* poly/obs in the (s,t) frame (metres). o = {w,d,gap,pitch,setback,clear}. Tries several grid offsets, keeps the best. */
-  function fit(poly,obs,o){
-    var smin=1e18,smax=-1e18,tmin=1e18,tmax=-1e18;
-    poly.forEach(function(p){smin=Math.min(smin,p[0]);smax=Math.max(smax,p[0]);tmin=Math.min(tmin,p[1]);tmax=Math.max(tmax,p[1])});
-    var stepS=o.w+o.gap,stepT=o.pitch,cells=((smax-smin)/stepS)*((tmax-tmin)/stepT),K=cells>60000?2:(cells>15000?3:5),best=null;
-    for(var oi=0;oi<K;oi++)for(var oj=0;oj<K;oj++){
-      var s0=smin+o.setback+oi*stepS/K,t0=tmin+o.setback+oj*stepT/K,mods=[];   /* first feasible line, then fractional shifts */
-      for(var t=t0;t+o.d<=tmax+EPS;t+=stepT){
-        for(var s=s0;s+o.w<=smax+EPS;s+=stepS){
-          var r={s0:s,s1:s+o.w,t0:t,t1:t+o.d};
-          if(validCell(r,poly,obs,o.setback,o.clear,o.shade))mods.push([s,t]);
-        }
-      }
-      if(!best||mods.length>best.length)best=mods;
-    }
-    return best||[];
-  }
+  /* ================= engine: the fit search and the cell tests run in the Python backend (solar_epc/place.py) ================= */
+  var R=window.EPCRemote||require('./epc-remote.js');
+  var PE=R.make('EPCPlaceEngine',['fit','distSegRect','validCell']);
+  /* point-in-polygon is a hit-test called in tight loops (tests, drawing), so it stays in the page; solar_epc/place.py has the same function */
+  PE.inPoly=function(p,poly){var c=false,n=poly.length;for(var i=0,j=n-1;i<n;j=i++){var a=poly[i],b=poly[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c};
+  var fit=PE.fit;
   /* geographic <-> local frame (rows along u = (cos g, -sin g) east/north, down-slope v = (sin g, cos g)) */
   function frameOf(lat0,lon0,gamma){
     var R=window.EPCMapGeo.radii(lat0),k=Math.PI/180,c=Math.cos(lat0*k),g=gamma*RAD,cg=Math.cos(g),sg=Math.sin(g);
@@ -79,7 +19,8 @@
       back:function(s,t){var e=s*cg+t*sg,n=-s*sg+t*cg;return [lat0+n/R.M/k,lon0+e/(R.N*c)/k]}
     };
   }
-  window.EPCPlaceEngine={fit:fit,frameOf:frameOf,inPoly:inPoly,distSegRect:distSegRect,validCell:validCell};
+  PE.frameOf=frameOf;                                  /* closures (to / back) cannot cross the wire, so the frame stays here */
+  window.EPCPlaceEngine=PE;
 
   /* ================= UI ================= */
   function $(id){return document.getElementById(id)}

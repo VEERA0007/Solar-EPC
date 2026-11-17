@@ -1,4 +1,4 @@
-/* EPC Shadow analysis: sun position, shadow-free row pitch and obstacle shadow reach.
+/* EPC Shadow analysis (the engine now runs in the Python backend): sun position, shadow-free row pitch and obstacle shadow reach.
    Pure geometry (no irradiance). Reads the shared Auto Design fields, so it follows Site, Layout and Electrical.
    Times are local SOLAR time (equation of time and longitude offset are ignored: up to ~±16 min). */
 (function(){
@@ -7,48 +7,11 @@
   var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   var MDAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 
-  /* ---- engine (exported for tests) ---- */
-  function dayOfYear(m,d){var n=d;for(var i=0;i<m;i++)n+=MDAYS[i];return n}
-  function declination(n){return 23.45*Math.sin(RAD*360*(284+n)/365)}          // degrees, Cooper
-  function sunPos(latDeg,n,hour){                                                // hour = solar time, 12 = noon
-    var d=declination(n)*RAD,p=latDeg*RAD,H=(hour-12)*15*RAD;
-    var sa=Math.sin(p)*Math.sin(d)+Math.cos(p)*Math.cos(d)*Math.cos(H);
-    sa=Math.max(-1,Math.min(1,sa));
-    var alt=Math.asin(sa),ca=Math.cos(alt);
-    var az=0;
-    if(ca>1e-9){
-      var c=(Math.sin(d)-Math.sin(alt)*Math.sin(p))/(ca*Math.cos(p));
-      c=Math.max(-1,Math.min(1,c));
-      az=Math.acos(c)*DEG;                                                       // 0..180 measured from north
-      if(H>0)az=360-az;                                                          // afternoon: west of south
-    }
-    return {alt:alt*DEG,az:az};
-  }
-  function criticalDay(lat){return lat>=0?dayOfYear(11,21):dayOfYear(5,21)}      // winter solstice of the hemisphere
-  /* Row pitch so the front row never shades the one behind inside [h1,h2] on day n.
-     depth = slant length of one row (m); tilt, array azimuth (180 = south) in degrees. */
-  function rowPitch(lat,n,h1,h2,depth,tilt,azim){
-    var b=tilt*RAD,rise=depth*Math.sin(b),proj=depth*Math.cos(b),worst=0,worstH=null,worstAlt=null,usable=false;
-    for(var h=h1;h<=h2+1e-9;h+=0.25){
-      var s=sunPos(lat,n,h);
-      if(s.alt<=0.5)continue;
-      usable=true;
-      var comp=rise/Math.tan(s.alt*RAD)*Math.cos((s.az-azim)*RAD);              // shadow reach toward the row behind
-      if(comp>worst){worst=comp;worstH=h;worstAlt=s.alt}
-    }
-    return {pitch:proj+worst,shadow:worst,proj:proj,rise:rise,hour:worstH,alt:worstAlt,usable:usable};
-  }
-  function obstacleReach(lat,n,h1,h2,height){                                    // longest shadow of a vertical obstacle
-    var worst=0,worstH=null;
-    for(var h=h1;h<=h2+1e-9;h+=0.25){
-      var s=sunPos(lat,n,h);
-      if(s.alt<=0.5)continue;
-      var L=height/Math.tan(s.alt*RAD);
-      if(L>worst){worst=L;worstH=h}
-    }
-    return {reach:worst,hour:worstH};
-  }
-  window.EPCShadowEngine={declination:declination,sunPos:sunPos,rowPitch:rowPitch,obstacleReach:obstacleReach,dayOfYear:dayOfYear,criticalDay:criticalDay};
+  /* ---- engine: runs in the Python backend (solar_epc/shadow.py); same names and results as before ---- */
+  var R=window.EPCRemote||require('./epc-remote.js');
+  var E=R.make('EPCShadowEngine',['declination','sunPos','rowPitch','obstacleReach','dayOfYear','criticalDay']);
+  var declination=E.declination,sunPos=E.sunPos,rowPitch=E.rowPitch,obstacleReach=E.obstacleReach,dayOfYear=E.dayOfYear,criticalDay=E.criticalDay;
+  window.EPCShadowEngine=E;
 
   /* ---- UI ---- */
   function $(id){return document.getElementById(id)}

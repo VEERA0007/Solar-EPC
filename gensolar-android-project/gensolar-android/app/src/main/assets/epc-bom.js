@@ -1,85 +1,18 @@
 /* EPC Fabrication BOM: the analysed structure listed the way a fabricator writes it (parts, section, length, quantity, total length,
    weight, base plates), one table per Layout block. Every piece comes from the analysis model (EPCAnalysisEngine.pieceRows), so the
    BOM cannot differ from what was checked. Engineering (EPC) tab only. PRELIMINARY: not approved until a structural engineer signs off.
-   The calculation part has no DOM access and is used by the tests. */
+   The calculation part runs in the Python backend and is used by the tests. */
 (function(){
   'use strict';
   var KEY='gs_epc_bom_v1',DENS=7.85e-6;                         /* kg per mm3 = 7850 kg/m3 */
   var G=typeof window!=='undefined'?window:{},Eng=G.EPCAnalysisEngine;
 
-  /* ---------- calculation ---------- */
-  function mm(x){return Math.round(x*1e5)/100}                  /* m to mm, to 0.01 mm (removes float noise such as 76.10000000000001) */
-  function r2(x){return Math.round(x*100+1e-9)/100}
-  function f2(x){return r2(x).toFixed(2)}
-  function secText(s){
-    if(s.type==='CHS')return mm(s.b)+'x'+mm(s.t)+' mm ROUND PIPE';
-    var a=mm(s.b),h=mm(s.h);return Math.max(a,h)+'x'+Math.min(a,h)+'x'+mm(s.t)+' mm BOX PIPE';
-  }
-  /* kg per mm of length. Box pipe: the fabricator's convention, sharp corners, t x (2(b+h) - 4t). Round pipe: exact annulus, pi x t x (D - t). */
-  function kgPerMm(s){
-    var t=mm(s.t),b=mm(s.b);
-    if(s.type==='CHS')return Math.PI*t*(b-t)*DENS;
-    return t*(2*(b+mm(s.h))-4*t)*DENS;
-  }
-  function kgPerM(s){return kgPerMm(s)*1000}
-  function plateKg(w,d,t){return w*d*t*DENS}
-  /* total kWp to 2 decimals, rounded half up on whole watts (39 975 Wp is 39.98, not 39.97) */
-  function kwpText(wp){return (Math.round(wp/10+1e-9)/100).toFixed(2)}
-  function titleText(rev,wp,name){return (rev||'R0')+'_'+kwpText(wp)+'_BOM_'+String(name||'').toUpperCase()}
-
-  /* One structure (Layout block). run = the analysis result of that block. */
-  function structure(run,plate,stock){
-    var rows=[],tot=0,sr=0,last=null,cols=0;
-    Eng.pieceRows(run).forEach(function(o){
-      var t=o.len*o.qty,w=t*kgPerMm(o.sec),first=o.part!==last;
-      if(first)sr++;last=o.part;tot+=w;if(o.kind==='column')cols+=o.qty;
-      rows.push({sr:first?sr:0,part:o.part,desc:o.desc,sec:secText(o.sec),len:o.len,qty:o.qty,tot:t,wt:w,long:stock>0&&o.len>stock});
-    });
-    var pl=null;
-    if(plate&&plate.w>0&&plate.d>0&&plate.t>0){
-      pl={sr:sr+1,part:'BASE PLATE',desc:'BASE PLATE',sec:plate.w+'x'+plate.d+'x'+plate.t+'mm Plate',len:null,qty:cols,tot:null,wt:cols*plateKg(plate.w,plate.d,plate.t)};
-      tot+=pl.wt;
-    }
-    return {name:run.c.b.name||'Block',mods:run.c.rows*run.c.per,rows:rows,plate:pl,cols:cols,total:tot};
-  }
-
-  /* Access walkway: project level in the Layout (S.walk), so it is its own table. Rails and U-supports are not in the Layout cut list
-     or the analysis; sizes follow the reference BOM (rails as the purlin section, supports as the brace section). */
-  function walkway(S,sec,stock){
-    var w=S&&S.walk;if(!w||w.on!=='1')return null;
-    var Lr=parseFloat(w.len);if(!(Lr>0))return null;
-    var L=Math.round(Lr),sup=Math.ceil(Lr/Math.max(1000,S.frameSpacing))+1,rows=[],tot=0,sr=0;
-    function add(part,desc,s,len,qty,first){var t=len*qty,wt=t*kgPerMm(s);tot+=wt;if(first)sr++;
-      rows.push({sr:first?sr:0,part:part,desc:desc,sec:secText(s),len:len,qty:qty,tot:t,wt:wt,long:stock>0&&len>stock})}
-    add('WALKWAY PURLIN','WALKWAY PURLIN',sec.pur,L,2,true);
-    [595,500,697].forEach(function(len,i){add('WALKWAY','WALKWAY SUPPORT - '+(i+1),sec.brc,len,sup,i===0)});
-    return {name:'Walkway',rows:rows,plate:null,total:tot,sup:sup,L:L};
-  }
-
-  /* o = {rev, name, mat, plate:{w,d,t}, stock} ; runs[i] = analysis result of Layout block i */
-  function build(S,runs,o){
-    var blocks=[],wp=0,total=0,first=null,wpm=parseFloat(S.module&&S.module.wp)||0;
-    S.blocks.forEach(function(b,i){
-      var r=runs[i];if(!r)return;if(!first)first=r;
-      var x=structure(r,o.plate,o.stock);blocks.push(x);total+=x.total;wp+=x.mods*wpm;
-    });
-    var wk=first?walkway(S,first.sec,o.stock):null;if(wk)total+=wk.total;
-    return {blocks:blocks,walk:wk,total:total,wp:wp,mods:blocks.reduce(function(a,b){return a+b.mods},0),title:titleText(o.rev,wp,o.name),mat:o.mat||'HDGI'};
-  }
-
-  function csvOf(res){
-    var out=[['Block','Sr. No.','Parts Name','Parts Description','Cross Section (mm)','Length (mm)','Material','No of Parts','Total Length (mm)','Total weight (kg)']];
-    function tab(t){
-      t.rows.forEach(function(r){out.push([t.name,r.sr||'',r.sr?r.part:'',r.desc,r.sec,r.len,res.mat,r.qty,r.tot,r2(r.wt)])});
-      if(t.plate)out.push([t.name,t.plate.sr,t.plate.part,t.plate.desc,t.plate.sec,'',res.mat,t.plate.qty,'',r2(t.plate.wt)]);
-      out.push([t.name,'','','','','','','','TOTAL WEIGHT (kg)',r2(t.total)]);
-    }
-    res.blocks.forEach(tab);if(res.walk)tab(res.walk);
-    out.push(['PROJECT '+res.title,'','','','','','','','TOTAL WEIGHT (kg)',r2(res.total)]);
-    return out.map(function(r){return r.map(function(c){c=String(c);return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')}).join('\n');
-  }
-
-  var api={secText:secText,kgPerMm:kgPerMm,kgPerM:kgPerM,plateKg:plateKg,kwpText:kwpText,titleText:titleText,structure:structure,walkway:walkway,build:build,csvOf:csvOf,f2:f2};
+  /* ---------- calculation: runs in the Python backend (solar_epc/bom.py); same names and results as before ---------- */
+  var R=G.EPCRemote||require('./epc-remote.js');
+  var api=R.make('EPCBom',['secText','kgPerMm','kgPerM','plateKg','kwpText','titleText','structure','walkway','build','csvOf']);
+  var r2=function(x){return Math.round(x*100+1e-9)/100},f2=function(x){return r2(x).toFixed(2)};   /* screen number formatting */
+  api.f2=f2;
+  var build=api.build,csvOf=api.csvOf,kwpText=api.kwpText,kgPerM=api.kgPerM;
   G.EPCBom={calc:api,kgPerM:kgPerM};
   if(typeof document==='undefined'||!document.getElementById)return;
 

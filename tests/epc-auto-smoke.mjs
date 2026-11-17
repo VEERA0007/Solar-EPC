@@ -19,6 +19,7 @@ const failures = []; const check = (c, m) => { if (!c) failures.push(m); else co
 const setv = (page, sel, v) => page.evaluate(([s, v]) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(u => { window.EPC_API = u; }, process.env.EPC_API || 'http://127.0.0.1:8765');
   const errors = []; page.on('pageerror', e => errors.push(e.stack || e.message));
   const lat = 17.385, lon = 78.4867, kx = 1 / (111412.84 * Math.cos(lat * Math.PI / 180) - 93.5 * Math.cos(3 * lat * Math.PI / 180)), ky = 1 / (111132.92 - 559.82 * Math.cos(2 * lat * Math.PI / 180) + 1.175 * Math.cos(4 * lat * Math.PI / 180));
   const ring = [[-10, -6], [10, -6], [10, 6], [-10, 6], [-10, -6]].map(p => ({ lat: lat + p[1] * ky, lon: lon + p[0] * kx }));

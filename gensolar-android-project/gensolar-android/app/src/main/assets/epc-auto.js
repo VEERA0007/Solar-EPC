@@ -1,85 +1,11 @@
 /* EPC Design (guided): the engineer enters the major details; this page fills the rest, labelled "auto", and sizes the members.
-   Engine part (EPCAuto) has no DOM access and is unit tested. Everything it fills is an ESTIMATE until the engineer confirms it:
+   Engine part (EPCAuto) runs in the Python backend and is unit tested. Everything it fills is an ESTIMATE until the engineer confirms it:
    the wind speed comes from a short city table, the roof outline from OpenStreetMap, the coefficients are defaults to be confirmed. */
 (function(){
   'use strict';
-  /* ---------- basic wind speed Vb (m/s): IS 875 (Part 3) Appendix A city values as remembered, NOT machine-verified.
-     Rule: the highest value among listed cities within 150 km is used (conservative); none near -> 50. Always shown as an estimate. ---------- */
-  var CITIES=[['Hyderabad',17.385,78.4867,44],['Warangal',17.9689,79.5941,44],['Karimnagar',18.4386,79.1288,44],['Nizamabad',18.6725,78.0941,44],['Khammam',17.2473,80.1514,44],
-   ['Visakhapatnam',17.6868,83.2185,50],['Vijayawada',16.5062,80.648,50],['Guntur',16.3067,80.4365,50],['Nellore',14.4426,79.9865,50],['Tirupati',13.6288,79.4192,50],['Kakinada',16.9891,82.2475,50],
-   ['Kurnool',15.8281,78.0373,39],['Anantapur',14.6819,77.6006,33],['Bengaluru',12.9716,77.5946,33],['Mysuru',12.2958,76.6394,33],['Mangaluru',12.9141,74.856,39],['Hubballi',15.3647,75.124,33],
-   ['Chennai',13.0827,80.2707,50],['Coimbatore',11.0168,76.9558,39],['Madurai',9.9252,78.1198,39],['Tiruchirappalli',10.7905,78.7047,47],['Kochi',9.9312,76.2673,39],['Thiruvananthapuram',8.5241,76.9366,39],
-   ['Mumbai',19.076,72.8777,44],['Pune',18.5204,73.8567,39],['Nagpur',21.1458,79.0882,44],['Nashik',19.9975,73.7898,39],['Aurangabad',19.8762,75.3433,39],
-   ['Ahmedabad',23.0225,72.5714,39],['Surat',21.1702,72.8311,44],['Vadodara',22.3072,73.1812,44],['Rajkot',22.3039,70.8022,39],
-   ['Delhi',28.6139,77.209,47],['Jaipur',26.9124,75.7873,47],['Lucknow',26.8467,80.9462,47],['Kanpur',26.4499,80.3319,47],['Patna',25.5941,85.1376,47],['Chandigarh',30.7333,76.7794,47],['Amritsar',31.634,74.8723,47],
-   ['Kolkata',22.5726,88.3639,50],['Bhubaneswar',20.2961,85.8245,50],['Raipur',21.2514,81.6296,39],['Bhopal',23.2599,77.4126,39],['Indore',22.7196,75.8577,39],['Ranchi',23.3441,85.3096,39]];
-  function hav(a,b,c,d){var k=Math.PI/180,x=Math.sin((c-a)*k/2),y=Math.sin((d-b)*k/2),h=x*x+Math.cos(a*k)*Math.cos(c*k)*y*y;return 12742*Math.asin(Math.sqrt(h))}
-  function windSpeed(lat,lon){
-    var near=CITIES.map(function(c){return {city:c[0],vb:c[3],km:hav(lat,lon,c[1],c[2])}}).filter(function(c){return c.km<=150}).sort(function(a,b){return a.km-b.km});
-    if(!near.length)return {vb:50,city:'none within 150 km',km:null,note:'No listed city nearby: 50 m/s used as a conservative value.'};
-    var vb=0,hi=null;near.forEach(function(c){if(c.vb>vb){vb=c.vb;hi=c}});
-    return {vb:vb,city:near[0].city,km:Math.round(near[0].km),used:hi.city,note:'Highest of '+near.length+' listed cities within 150 km ('+hi.city+', '+hi.vb+' m/s). Confirm against IS 875 (Part 3) Appendix A and the wind map.'};
-  }
-  /* k2, IS 875-3 Table 2 (heights 10, 20, 30, 50 m; linear in between; below 10 m the 10 m value; above 50 m out of scope) */
-  var KH=[10,20,30,50],K2={1:[1.05,1.10,1.13,1.17],2:[1.00,1.05,1.08,1.12],3:[0.91,0.97,1.01,1.06],4:[0.80,0.80,0.97,1.02]};
-  function k2(h,cat){var r=K2[cat];if(!r||!(h>0)||h>50)return NaN;if(h<=10)return r[0];for(var i=1;i<4;i++)if(h<=KH[i])return r[i-1]+(r[i]-r[i-1])*(h-KH[i-1])/(KH[i]-KH[i-1]);return NaN}
-  /* anchor bolts, IS 800:2007 cl. 10.3: Tnb = 0.9 fub An/gmb, Vnsb = fub An/(sqrt3 gmb) (one shear plane through the threads); gmb = 1.25 */
-  var AN={M12:84.3,M16:157,M20:245,M24:353},FUB={'4.6':400,'8.8':800};
-  function bolt(d,grade){var an=AN[d],fu=FUB[grade];if(!an||!fu)return null;return {d:d,grade:grade,tcap:0.9*fu*an/1.25/1000,vcap:fu*an/Math.sqrt(3)/1.25/1000}}
-  /* section ladder, light to heavy (mm). RHS b x h x t; CHS D x t. Standard IS 4923 / IS 1161 style sizes. */
-  var LAD={pur:[[40,60,2],[50,100,2.5],[60,100,3],[80,120,3.2],[100,150,4],[120,180,4.5],[150,200,5]],
-           raf:[[50,100,2.5],[60,120,3],[80,120,3.2],[100,150,4],[120,180,4.5],[150,200,5],[150,250,6]],
-           col:[[76.1,3.2],[88.9,3.2],[114.3,3.6],[139.7,4],[168.3,4.5],[193.7,5],[219.1,5.9]],
-           brc:[[48.3,3.2],[60.3,3.2],[76.1,3.2],[88.9,3.2],[114.3,3.6],[139.7,4],[168.3,4.5]]};
-  var BOLTS=[['M16',4],['M20',4],['M20',6],['M24',6]];
-  function tiltFor(lat){return Math.max(8,Math.min(22,Math.round(lat*0.75)))}
-  /* module count and array blocks: rows up the slope, at most MAXPER modules along a row */
-  function blocks(kw,wp,rows,low,maxPer){
-    var n=Math.ceil(kw*1000/wp-1e-9);if(!(n>0))return {n:0,list:[]};
-    rows=rows||2;maxPer=maxPer||14;var per=Math.ceil(n/rows),list=[],left=n,i=0;
-    if(per<=maxPer)return {n:n,list:[{name:'Block 1',rows:rows,perRow:per,low:low}],modules:rows*per};
-    while(left>0){i++;var m=Math.min(left,rows*maxPer),p=Math.ceil(m/rows);list.push({name:'Block '+i,rows:rows,perRow:p,low:low});left-=rows*p}
-    return {n:n,list:list,modules:list.reduce(function(s,b){return s+b.rows*b.perRow},0)};
-  }
-  /* OpenStreetMap building footprint (Overpass JSON with geometry) nearest the pin -> polygon area, height. */
-  function footprint(json,lat,lon){
-    var best=null,els=(json&&json.elements)||[];
-    els.forEach(function(w){
-      if(w.type!=='way'||!w.geometry||w.geometry.length<4)return;
-      var pts=w.geometry.map(function(g){return [g.lat,g.lon]}),k=Math.PI/180,f=lat*k,mLat=111132.92-559.82*Math.cos(2*f)+1.175*Math.cos(4*f),mLon=111412.84*Math.cos(f)-93.5*Math.cos(3*f),X=pts.map(function(p){return [(p[1]-lon)*mLon,(p[0]-lat)*mLat]}),a=0,per=0,n=X.length;
-      for(var i=0;i<n-1;i++){a+=X[i][0]*X[i+1][1]-X[i+1][0]*X[i][1];per+=Math.hypot(X[i+1][0]-X[i][0],X[i+1][1]-X[i][1])}
-      a=Math.abs(a)/2;
-      var inside=false;for(var i=0,j=n-2;i<n-1;j=i++){if((X[i][1]>0)!==(X[j][1]>0)&&0<(X[j][0]-X[i][0])*(0-X[i][1])/(X[j][1]-X[i][1])+X[i][0])inside=!inside}
-      var d=0;if(!inside){d=1e9;for(var i=0;i<n-1;i++){var p=X[i],q=X[i+1],dx=q[0]-p[0],dy=q[1]-p[1],L=dx*dx+dy*dy,t=L?Math.max(0,Math.min(1,-(p[0]*dx+p[1]*dy)/L)):0;d=Math.min(d,Math.hypot(p[0]+t*dx,p[1]+t*dy))}}
-      var tg=w.tags||{},h=parseFloat(tg.height),lv=parseFloat(tg['building:levels']);
-      var ht=isFinite(h)?h:(isFinite(lv)?lv*3.2:NaN);
-      if(!best||d<best.dist||(d===best.dist&&a>best.area))best={area:a,perimeter:per,dist:d,inside:inside,height:ht,id:w.id,tags:tg,poly:pts.slice(0,-1)};
-    });
-    return best;
-  }
-  /* inward offset of a simple polygon (points [lat,lon], not closed) by d metres, mitred corners. Returns {poly,area (m2)} or null when the
-     shape collapses, crosses itself, or the area does not shrink the way an inward offset must. */
-  function inset(poly,d){
-    var n=poly.length;if(n<3||!(d>0))return null;
-    var lat0=poly[0][0],lon0=poly[0][1],k=Math.PI/180,f=lat0*k,mLat=111132.92-559.82*Math.cos(2*f)+1.175*Math.cos(4*f),mLon=111412.84*Math.cos(f)-93.5*Math.cos(3*f);
-    var X=poly.map(function(p){return [(p[1]-lon0)*mLon,(p[0]-lat0)*mLat]});
-    function area(P){var a=0;for(var i=0;i<P.length;i++){var j=(i+1)%P.length;a+=P[i][0]*P[j][1]-P[j][0]*P[i][1]}return a/2}
-    var A0=area(X),sg=A0>0?1:-1;if(Math.abs(A0)<1)return null;
-    var L=[];                                                            /* offset lines: point + direction, shifted to the inside */
-    for(var i=0;i<n;i++){var p=X[i],q=X[(i+1)%n],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy);if(l<1e-9)return null;dx/=l;dy/=l;
-      var nx=-dy*sg,ny=dx*sg;L.push([p[0]+nx*d,p[1]+ny*d,dx,dy])}
-    var Y=[];
-    for(var i=0;i<n;i++){var a=L[(i+n-1)%n],b=L[i],den=a[2]*b[3]-a[3]*b[2];if(Math.abs(den)<1e-9)return null;
-      var t=((b[0]-a[0])*b[3]-(b[1]-a[1])*b[2])/den;Y.push([a[0]+a[2]*t,a[1]+a[3]*t])}
-    for(var i=0;i<n;i++){var e0=[X[(i+1)%n][0]-X[i][0],X[(i+1)%n][1]-X[i][1]],e1=[Y[(i+1)%n][0]-Y[i][0],Y[(i+1)%n][1]-Y[i][1]];if(e0[0]*e1[0]+e0[1]*e1[1]<=0)return null}   /* an edge flipped: collapsed */
-    function cross(a,b,c,e){function o(p,q,r){return (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])}return o(a,b,c)*o(a,b,e)<0&&o(c,e,a)*o(c,e,b)<0}
-    for(var i=0;i<n;i++)for(var j=i+2;j<n;j++){if(i===0&&j===n-1)continue;if(cross(Y[i],Y[(i+1)%n],Y[j],Y[(j+1)%n]))return null}
-    var A1=Math.abs(area(Y));if(!(A1>0&&A1<Math.abs(A0)))return null;
-    return {poly:Y.map(function(p){return [lat0+p[1]/mLat,lon0+p[0]/mLon]}),area:A1};
-  }
-  /* usable roof: footprint less a setback strip along the perimeter (A - P d), floored at 0. Returns sq ft. */
-  function usableSqft(area,per,setback){var u=Math.max(0,area-per*setback);return u*10.7639104167}
-  window.EPCAuto={CITIES:CITIES,windSpeed:windSpeed,k2:k2,bolt:bolt,LAD:LAD,BOLTS:BOLTS,tiltFor:tiltFor,blocks:blocks,footprint:footprint,inset:inset,usableSqft:usableSqft};
+  /* The engine (wind speed table, K2, bolts, member ladders, block split, roof outline and inset) runs in the Python backend (solar_epc/auto.py). */
+  var R=window.EPCRemote||require('./epc-remote.js');
+  window.EPCAuto=R.make('EPCAuto',['windSpeed','k2','bolt','tiltFor','blocks','footprint','inset','usableSqft'],true);
   if(typeof module!=='undefined')module.exports=window.EPCAuto;
 })();
 

@@ -6,6 +6,9 @@
   "scripts": {
     "build:web": "node web/build-web.mjs",
     "test:web": "node tests/web-shim-smoke.mjs",
+    "server": "python -m solar_epc.server",
+    "test:py": "python -m pytest -q tests/py",
+    "test:engines": "node tests/run-engine-tests.mjs",
     "native:android:add": "cap add android",
     "native:ios:add": "cap add ios",
     "native:sync": "npm run build:web && cap sync",
