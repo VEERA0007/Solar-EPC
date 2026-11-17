@@ -4,15 +4,10 @@
    Engine part has no DOM access and is unit tested. */
 (function(){
   'use strict';
-  var r2=function(x){return Math.round(x*100)/100};
-  function dist(a,b){return Math.hypot(a[0]-b[0],a[1]-b[1])}
-  /* pixels per metre from two taps on the sheet and the real distance between them (m) */
-  function setScale(p1,p2,real){var d=dist(p1,p2);if(!(d>=4)||!(real>0))return NaN;return d/real}
-  function toM(pt,ppm,H){return [r2(pt[0]/ppm),r2((H-pt[1])/ppm)]}            /* sheet pixel (y down) -> metres (y up), origin at the lower-left of the sheet image */
-  function toPx(m,ppm,H){return [m[0]*ppm,H-m[1]*ppm]}
-  function rect(a,b,ppm,H){var p=toM(a,ppm,H),q=toM(b,ppm,H),w=r2(Math.abs(p[0]-q[0])),d=r2(Math.abs(p[1]-q[1]));if(!(w>=0.1&&d>=0.1))return null;return {x:Math.min(p[0],q[0]),y:Math.min(p[1],q[1]),w:w,d:d}}
-  function circle(c,e,ppm,H){var r=dist(c,e)/ppm,m=toM(c,ppm,H);if(!(r>=0.05))return null;return {x:r2(m[0]-r),y:r2(m[1]-r),w:r2(2*r)}}
-  window.EPCSheet={setScale:setScale,toM:toM,toPx:toPx,rect:rect,circle:circle};
+  /* The tracing geometry (scale, sheet pixels <-> metres, rectangle and circle from two taps) runs in the Python backend (solar_epc/sheet.py). */
+  var R=window.EPCRemote||require('./epc-remote.js');
+  window.EPCSheet=R.make('EPCSheet',['setScale','toM','toPx','rect','circle']);
+  window.EPCSheet.toPx=function(m,ppm,H){return [m[0]*ppm,H-m[1]*ppm]};   /* repaint-time display transform: one line, kept in the page (the Python toPx is identical) */
   if(typeof module!=='undefined')module.exports=window.EPCSheet;
 })();
 

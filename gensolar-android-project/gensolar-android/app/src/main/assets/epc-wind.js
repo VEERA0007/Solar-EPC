@@ -4,73 +4,11 @@
   'use strict';
   var RAD=Math.PI/180,E_STEEL=200000,GM0=1.10,KEY='gs_epc_wind_v1';
 
-  /* ================= engine ================= */
-  function rhsProps(b,h,t){                       /* rectangular hollow section, rounded corners Ro=2t, Ri=t; load along h */
-    if(!(b>0&&h>0&&t>0)||2*t>=Math.min(b,h))return null;
-    function rr(B,H,Rc){var As=Rc*Rc*(1-Math.PI/4),Ics=Math.pow(Rc,4)*(1/3-Math.PI/16),yo=H/2-Rc,Isp=yo*yo*As+2*yo*(Rc*Rc*Rc/6)+Ics;return {A:B*H-4*As,I:B*H*H*H/12-4*Isp}}   /* exact rounded rectangle */
-    function integ(B,H){var o=rr(B,H,2*t),i=rr(B-2*t,H-2*t,t);return {A:o.A-i.A,I:o.I-i.I}}                  /* tube: outer radius 2t, inner radius t */
-    var x=integ(b,h),y2=integ(h,b);               /* x: bending about axis parallel to b (strong when h>b) */
-    return {A:x.A,Ix:x.I,Iy:y2.I,Zx:x.I/(h/2),Zy:y2.I/(b/2),Av:x.A*h/(b+h)};
-  }
-  function chsProps(D,t){                          /* circular hollow section, mm units */
-    if(!(D>0&&t>0)||2*t>=D)return null;
-    var d=D-2*t,A=Math.PI/4*(D*D-d*d),I=Math.PI/64*(Math.pow(D,4)-Math.pow(d,4));
-    return {A:A,Ix:I,Iy:I,Zx:I/(D/2),Zy:I/(D/2),Av:2*A/Math.PI,chs:true,D:D,t:t};
-  }
-  function windPressure(p){
-    var Vz=p.Vb*p.k1*p.k2*p.k3*p.k4,pz=0.6*Vz*Vz,pd=p.Kd*p.Ka*p.Kc*pz;
-    return {Vz:Vz,pz:pz,pd:pd};                   /* N/m2 */
-  }
-  /* member under a UDL of unit-area pressures. L in m, s (tributary width) in m. Returns utilisation by combo. */
-  function memberCheck(sec,fy,L,s,loads,limit,biaxial){
-    var pr=sec.circ?chsProps(sec.b,sec.t):rhsProps(sec.b,sec.h,sec.t);if(!pr)return {error:'Section dimensions are not valid (wall thickness must be less than half the smaller side).'};
-    var eps=Math.sqrt(250/fy),slender=sec.circ?(sec.b/sec.t>146*eps*eps):(Math.max((sec.b-3*sec.t)/sec.t,(sec.h-3*sec.t)/sec.t)>42*eps);
-    var Mdx=pr.Zx*fy/GM0/1e6,Mdy=pr.Zy*fy/GM0/1e6,Vd=pr.Av*fy/(Math.sqrt(3)*GM0)/1e3; /* kNm, kNm, kN */
-    var reduced=false;
-    if(!sec.circ&&window.EPCThin){                    /* thin-wall box: effective-width properties replace the slender fail */
-      var tx=window.EPCThin.rect(sec.b,sec.h,sec.t,fy),ty=window.EPCThin.rect(sec.h,sec.b,sec.t,fy);
-      if(tx&&ty){reduced=tx.reduced||ty.reduced;slender=tx.tooThin||tx.shearBuckling||ty.tooThin;
-        Mdx=Math.min(pr.Zx,tx.W)*fy/GM0/1e6;Mdy=Math.min(pr.Zy,ty.W)*fy/GM0/1e6}
-    }
-    var combos=[],g=null,gu=0,gs=-1;
-    loads.ult.forEach(function(c){
-      var w=c.n*s,ws=biaxial?c.s*s:0;             /* kN/m */
-      var Mx=Math.abs(w)*L*L/8,My=Math.abs(ws)*L*L/8,V=Math.abs(w)*L/2;
-      var u=Mx/Mdx+(biaxial?My/Mdy:0),us=V/Vd;
-      combos.push({name:c.name,w:w,Mx:Mx,My:My,V:V,util:u,shearUtil:us});
-      if(u>gu){gu=u;g=combos[combos.length-1]}
-      if(us>gs)gs=us;
-    });
-    var dmax=0,dname='';
-    loads.ser.forEach(function(c){var w=Math.abs(c.n*s);var d=5*w*Math.pow(L*1000,4)/(384*E_STEEL*pr.Ix);if(d>dmax){dmax=d;dname=c.name}});
-    var dlim=L*1000/limit;
-    return {props:pr,eps:eps,slender:slender,reduced:reduced,Mdx:Mdx,Mdy:Mdy,Vd:Vd,combos:combos,gov:g,maxUtil:gu,maxShear:gs,
-            defl:dmax,deflCombo:dname,deflLimit:dlim,deflUtil:dmax/dlim,
-            ok:!slender&&gu<=1&&gs<=1&&dmax<=dlim};
-  }
-  function loadSets(q,beta,wd,wu){                /* q: dead,live kN/m2 on slope area; wd,wu kN/m2 normal pressures */
-    var c=Math.cos(beta),sn=Math.sin(beta),g=q.dead,l=q.live;
-    var ult=[
-      {name:'1.5(DL+LL)',n:1.5*(g+l)*c,s:1.5*(g+l)*sn},
-      {name:'1.5DL+1.5WL(down)',n:1.5*g*c+1.5*wd,s:1.5*g*sn},
-      {name:'1.2(DL+LL+WL down)',n:1.2*(g*c+l*c+wd),s:1.2*(g+l)*sn},
-      {name:'0.9DL+1.5WL(uplift)',n:0.9*g*c-1.5*wu,s:0.9*g*sn}
-    ];
-    var ser=[{name:'DL+LL',n:(g+l)*c},{name:'DL+WL(down)',n:g*c+wd},{name:'DL+WL(uplift)',n:g*c-wu}];
-    return {ult:ult,ser:ser};
-  }
-  function anchors(q,beta,wu,fs,Lr,nb,Tcap,Vcap){  /* per column: slope area carried = fs * Lr/2 */
-    var Ac=fs*Lr/2,c=Math.cos(beta),sn=Math.sin(beta);
-    var D=q.dead*Ac;                              /* kN dead per column (vertical) */
-    var T=1.5*wu*c*Ac-0.9*D;                      /* factored net uplift per column */
-    var H=1.5*wu*sn*Ac;                           /* horizontal at base for the uplift case */
-    var out={Ac:Ac,dead:D,uplift:T,horiz:H,compression:1.5*(q.dead+q.live)*Ac};
-    if(T>0){var t=T/nb,v=H/nb;out.perBoltT=t;out.perBoltV=v;out.util=Math.pow(t/Tcap,2)+Math.pow(v/Vcap,2);out.tUtil=t/Tcap;out.vUtil=v/Vcap;out.needsAnchor=true}
-    else{out.needsAnchor=false;out.util=0;var v2=H/nb;out.perBoltV=v2;out.vUtil=v2/Vcap;out.util=Math.pow(v2/Vcap,2)}
-    out.foundationWeightMin=Math.max(0,1.5*wu*c*Ac/0.9-D);   /* 0.9(D+Wf) >= 1.5 Wu,v */
-    return out;
-  }
-  window.EPCWindEngine={rhsProps:rhsProps,chsProps:chsProps,windPressure:windPressure,memberCheck:memberCheck,loadSets:loadSets,anchors:anchors};
+  /* ================= engine: runs in the Python backend (solar_epc/wind.py); same names and results as before ================= */
+  var R=window.EPCRemote||require('./epc-remote.js');
+  var E=R.make('EPCWindEngine',['rhsProps','chsProps','windPressure','memberCheck','loadSets','anchors']);
+  var rhsProps=E.rhsProps,chsProps=E.chsProps,windPressure=E.windPressure,memberCheck=E.memberCheck,loadSets=E.loadSets,anchors=E.anchors;
+  window.EPCWindEngine=E;
 
   /* ================= field spec ================= */
   var G=[
