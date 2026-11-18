@@ -1,0 +1,51 @@
+name: Build SolarFrame app
+
+# Every push to main: run the Python tests, build the Android app and publish the APK as a downloadable release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python tests
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q tests
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build the app
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Publish the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk SolarFrame.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest SolarFrame.apk \
+            --title "SolarFrame (latest build)" \
+            --notes "Download SolarFrame.apk on your phone and open it to install. Built from commit ${GITHUB_SHA::7}." \
+            --latest

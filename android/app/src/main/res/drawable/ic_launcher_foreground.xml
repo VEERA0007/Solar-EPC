@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sun above a tilted solar panel on a frame. Drawn inside the 66dp safe zone of a 108dp adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFB020" android:pathData="M72,30m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path android:fillColor="#2DD4BF" android:pathData="M30,66L78,50L84,62L36,78Z" />
+    <path android:fillColor="#0B1220" android:pathData="M45,62L48,61L54,73L51,74Z" />
+    <path android:fillColor="#0B1220" android:pathData="M60,57L63,56L69,68L66,69Z" />
+    <path android:strokeColor="#E8EEFF" android:strokeWidth="3.2" android:strokeLineCap="round" android:pathData="M42,76L42,90M72,66L72,90M34,90L80,90" />
+</vector>
