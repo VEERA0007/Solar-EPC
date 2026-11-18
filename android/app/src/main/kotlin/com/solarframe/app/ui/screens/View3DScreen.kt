@@ -38,10 +38,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.alpha
-import androidx.compose.ui.graphics.blue
-import androidx.compose.ui.graphics.green
-import androidx.compose.ui.graphics.red
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -91,7 +88,7 @@ private fun box(x: Double, y: Double, w: Double, d: Double, z0: Double, z1: Doub
     fun v(a: Double, b: Double, c: Double) = V3(a, b, c)
     val p = listOf(v(x, y, z0), v(x + w, y, z0), v(x + w, y + d, z0), v(x, y + d, z0))
     val q = listOf(v(x, y, z1), v(x + w, y, z1), v(x + w, y + d, z1), v(x, y + d, z1))
-    fun shade(k: Float) = Color(base.red * k, base.green * k, base.blue * k, base.alpha)
+    fun shade(k: Float) = if (k <= 1f) lerp(Color.Black, base, k) else lerp(base, Color.White, k - 1f)
     out += Poly3(listOf(p[0], p[1], q[1], q[0]), shade(0.82f), Color.Black.copy(alpha = 0.25f))
     out += Poly3(listOf(p[1], p[2], q[2], q[1]), shade(0.66f), Color.Black.copy(alpha = 0.25f))
     out += Poly3(listOf(p[2], p[3], q[3], q[2]), shade(0.74f), Color.Black.copy(alpha = 0.25f))
@@ -126,7 +123,7 @@ private fun buildScene(p: Project, r: DesignResult?, showStructure: Boolean): Sc
             for (k in 0 until n) {
                 val k2 = (k + 1) % n
                 val tone = (0.62 + 0.38 * (0.5 + 0.5 * cos(2 * PI * k / n))).toFloat()
-                solids += Poly3(listOf(ring0[k], ring0[k2], ring1[k2], ring1[k]), Color(Palette.Bad.red * tone, Palette.Bad.green * tone, Palette.Bad.blue * tone), null)
+                solids += Poly3(listOf(ring0[k], ring0[k2], ring1[k2], ring1[k]), lerp(Color.Black, Palette.Bad, tone), null)
             }
             solids += Poly3(ring1, Palette.Bad, Color.Black.copy(alpha = 0.3f))
             casters += ring0 + ring1
