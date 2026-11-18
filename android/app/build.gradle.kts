@@ -56,7 +56,7 @@ val syncPython by tasks.registering(Sync::class) {
     from(rootProject.file("../solarframe")) { exclude("api.py", "__pycache__", "**/*.pyc") }
     into(layout.projectDirectory.dir("src/main/python/solarframe"))
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(syncPython) }
+tasks.matching { it.name == "preBuild" || it.name.contains("PythonSources") }.configureEach { dependsOn(syncPython) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
