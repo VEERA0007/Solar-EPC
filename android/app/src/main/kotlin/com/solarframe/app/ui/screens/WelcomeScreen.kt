@@ -50,7 +50,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.red
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -77,7 +77,7 @@ private val STEPS = listOf(
 fun WelcomeScreen(projectName: String, hasProject: Boolean, onStart: () -> Unit, onContinue: () -> Unit) {
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = when { hour < 5 -> "Hello, night owl"; hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; hour < 21 -> "Good evening"; else -> "Hello" }
-    val dark = MaterialTheme.colorScheme.background.red < 0.5f
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val top = if (dark) Color(0xFF16254A) else Color(0xFFFFE9B8)
     val bottom = MaterialTheme.colorScheme.background
 
