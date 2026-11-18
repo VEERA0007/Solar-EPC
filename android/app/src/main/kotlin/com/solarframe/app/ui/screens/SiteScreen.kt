@@ -79,7 +79,7 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) vm.useLiveLocation()
-        else vm.setSiteProblem("Location permission was not given. You can still type the latitude and longitude below.")
+        else vm.reportSiteProblem("Location permission was not given. You can still type the latitude and longitude below.")
     }
     fun locate() {
         val ok = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)

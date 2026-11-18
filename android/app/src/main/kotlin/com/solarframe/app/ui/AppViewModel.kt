@@ -111,7 +111,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         siteNote = null
     }
 
-    fun setSiteProblem(msg: String?) { siteProblem = msg }
+    fun reportSiteProblem(msg: String?) { siteProblem = msg }
 
     /** Reads the phone's real-time position (the location permission must already be granted), then fetches the map. */
     fun useLiveLocation(zoom: Int = 19) {
