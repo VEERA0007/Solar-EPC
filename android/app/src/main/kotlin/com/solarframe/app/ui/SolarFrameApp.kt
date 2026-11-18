@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ import com.solarframe.app.ui.screens.ProjectScreen
 import com.solarframe.app.ui.screens.RoofScreen
 import com.solarframe.app.ui.screens.SettingsDialog
 import com.solarframe.app.ui.screens.SiteScreen
+import com.solarframe.app.ui.screens.View3DScreen
 import com.solarframe.app.ui.screens.WelcomeScreen
 import com.solarframe.app.ui.screens.ShadingScreen
 import com.solarframe.app.ui.theme.Palette
@@ -65,6 +67,7 @@ import com.solarframe.app.ui.theme.Palette
 private enum class Tab(val label: String, val icon: ImageVector) {
     Site("Site", Icons.Rounded.MyLocation),
     Roof("Roof", Icons.Rounded.GridView),
+    View3D("3D", Icons.Rounded.ViewInAr),
     Setup("Setup", Icons.Rounded.Folder),
     Design("Design", Icons.Rounded.Engineering),
     Shading("Shade", Icons.Rounded.WbSunny),
@@ -104,6 +107,7 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
                 ) { t ->
                     when (Tab.entries[t]) {
                         Tab.Site -> SiteScreen(vm, onRoof = { tab = Tab.Roof.ordinal })
+                        Tab.View3D -> View3DScreen(vm)
                         Tab.Setup -> ProjectScreen(vm, onNext = { tab = Tab.Design.ordinal })
                         Tab.Roof -> RoofScreen(vm, onDesign = { tab = Tab.Design.ordinal })
                         Tab.Design -> DesignScreen(vm)
