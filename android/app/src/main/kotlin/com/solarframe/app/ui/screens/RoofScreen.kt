@@ -58,6 +58,7 @@ import com.solarframe.app.data.Pt
 import com.solarframe.app.ui.AppViewModel
 import com.solarframe.app.ui.Banner
 import com.solarframe.app.ui.CardTitle
+import com.solarframe.app.ui.ChipRow
 import com.solarframe.app.ui.Kind
 import com.solarframe.app.ui.Load
 import com.solarframe.app.ui.NumberField
@@ -82,17 +83,38 @@ fun RoofScreen(vm: AppViewModel, onDesign: () -> Unit, modifier: Modifier = Modi
     var newPart by remember { mutableStateOf(false) }
     var editObs by remember { mutableStateOf<Int?>(null) }
     var newObs by remember { mutableStateOf(false) }
+    var tool by remember { mutableStateOf(Tool.Move) }
+    var sel by remember { mutableStateOf<Sel?>(null) }
 
     LazyColumn(
         modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item { Stagger(0) { ScreenTitle("Roof", "Draw the usable areas and anything that casts a shadow. Pinch to zoom, drag to pan, double-tap to reset.") } }
+        item { Stagger(0) { ScreenTitle("Roof", if (vm.map != null) "Fit the orange boxes to the roof on the satellite picture. Drag a box to move it, drag its corner dots to resize." else "Draw the usable areas and anything that casts a shadow. Get a satellite picture on the Site tab to trace the real roof.") } }
 
         item {
             Stagger(1) {
                 SoftCard {
-                    RoofCanvas(p.parts, p.obstacles, result, Modifier.fillMaxWidth().aspectRatio(1.1f).clip(RoundedCornerShape(18.dp)))
+                    SiteEditor(
+                        p.parts, p.obstacles, result, vm.map, tool, sel, { sel = it },
+                        { v -> vm.edit { pr -> pr.copy(parts = v) } }, { v -> vm.edit { pr -> pr.copy(obstacles = v) } },
+                        { tool = Tool.Move },
+                        Modifier.fillMaxWidth().aspectRatio(0.9f).clip(RoundedCornerShape(18.dp)),
+                    )
+                    ChipRow(listOf("Select / move", "Draw roof area", "Draw obstacle"), tool.ordinal) { tool = Tool.entries[it] }
+                    if (tool != Tool.Move) Text(
+                        "Drag on the picture to draw a box (at least 1 m).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    )
+                    SelectedPanel(
+                        sel, p.parts, p.obstacles,
+                        onEdit = { s -> if (s.obstacle) editObs = s.index else editPart = s.index },
+                        onDelete = { s ->
+                            if (s.obstacle) vm.edit { pr -> pr.copy(obstacles = pr.obstacles.filterIndexed { k, _ -> k != s.index }) }
+                            else vm.edit { pr -> pr.copy(parts = pr.parts.filterIndexed { k, _ -> k != s.index }) }
+                            sel = null
+                        },
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Legend(Palette.Sun, "Roof area"); Legend(Palette.Sky, "Modules"); Legend(Palette.Bad, "Obstacle")
                     }
@@ -195,116 +217,10 @@ private fun EntryCard(title: String, detail: String, onEdit: () -> Unit, onDelet
     }
 }
 
-// ---------------------------------------------------------------- the plan view
-
-@Composable
-private fun RoofCanvas(parts: List<Part>, obstacles: List<Obstacle>, result: DesignResult?, modifier: Modifier) {
-    val measurer = rememberTextMeasurer()
-    val bg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val grid = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    var zoom by remember { mutableStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    val reveal = remember { Animatable(0f) }
-    val cellCount = result?.tables?.sumOf { it.cells.size } ?: 0
-    LaunchedEffect(result) {
-        reveal.snapTo(0f)
-        if (result != null) reveal.animateTo(1f, tween(1400, easing = FastOutSlowInEasing))
-    }
-    val density = LocalDensity.current
-
-    // world bounds from everything that is drawn
-    val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
-    parts.forEach { xs += it.x; xs += it.x + it.w; ys += it.y; ys += it.y + it.d }
-    obstacles.forEach { xs += it.x; xs += it.x + it.w; ys += it.y; ys += it.y + (if (it.shape == "round") it.w else it.d) }
-    result?.tables?.forEach { t -> t.cells.forEach { c -> c.forEach { q -> xs += q.x; ys += q.y } } }
-    val minX = xs.minOrNull() ?: 0.0; val maxX = max(xs.maxOrNull() ?: 10.0, minX + 1.0)
-    val minY = ys.minOrNull() ?: 0.0; val maxY = max(ys.maxOrNull() ?: 10.0, minY + 1.0)
-
-    Canvas(
-        modifier.background(bg)
-            .pointerInput(Unit) {
-                detectTransformGestures { _, dragged, scaled, _ ->
-                    zoom = (zoom * scaled).coerceIn(0.6f, 8f)
-                    pan += dragged
-                }
-            }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom = 1f; pan = Offset.Zero }) },
-    ) {
-        val pad = with(density) { 22.dp.toPx() }
-        val base = min((size.width - 2 * pad) / (maxX - minX).toFloat(), (size.height - 2 * pad) / (maxY - minY).toFloat())
-        val s = base * zoom
-        val cx = size.width / 2f + pan.x; val cy = size.height / 2f + pan.y
-        val mx = (minX + maxX) / 2.0; val my = (minY + maxY) / 2.0
-        fun px(x: Double) = cx + ((x - mx) * s).toFloat()
-        fun py(y: Double) = cy - ((y - my) * s).toFloat()
-
-        // metre grid, thin lines every 1, 5 or 10 m depending on zoom
-        val step = when { s > 40 -> 1.0; s > 12 -> 5.0; else -> 10.0 }
-        var gx = Math.floor(minX / step) * step - step * 2
-        while (gx <= maxX + step * 2) { drawLine(grid, Offset(px(gx), 0f), Offset(px(gx), size.height), 1f); gx += step }
-        var gy = Math.floor(minY / step) * step - step * 2
-        while (gy <= maxY + step * 2) { drawLine(grid, Offset(0f, py(gy)), Offset(size.width, py(gy)), 1f); gy += step }
-
-        val dash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
-        parts.forEach { part ->
-            val tl = Offset(px(part.x), py(part.y + part.d))
-            val sz = Size((part.w * s).toFloat(), (part.d * s).toFloat())
-            drawRect(Palette.Sun.copy(alpha = 0.13f), tl, sz)
-            drawRect(Palette.Sun, tl, sz, style = Stroke(width = 3f, pathEffect = dash))
-            drawLabel(measurer, part.name, tl + Offset(10f, 8f), labelColor)
-        }
-
-        // modules, revealed table by table, cell by cell
-        if (result != null && cellCount > 0) {
-            val shown = reveal.value * cellCount
-            var n = 0
-            result.tables.forEach { t ->
-                t.cells.forEach { c ->
-                    val k = n++
-                    if (k < shown) {
-                        val a = ((shown - k)).coerceIn(0f, 1f)
-                        val path = Path().apply {
-                            c.forEachIndexed { i, q -> if (i == 0) moveTo(px(q.x), py(q.y)) else lineTo(px(q.x), py(q.y)) }
-                            close()
-                        }
-                        drawPath(path, Palette.Sky.copy(alpha = 0.78f * a))
-                        drawPath(path, Color.White.copy(alpha = 0.55f * a), style = Stroke(width = 1.4f))
-                    }
-                }
-            }
-        }
-
-        obstacles.forEach { o ->
-            if (o.shape == "round") {
-                val r = (o.w / 2 * s).toFloat()
-                val c = Offset(px(o.x + o.w / 2), py(o.y + o.w / 2))
-                drawCircle(Palette.Bad.copy(alpha = 0.35f), r, c)
-                drawCircle(Palette.Bad, r, c, style = Stroke(3f))
-            } else {
-                val tl = Offset(px(o.x), py(o.y + o.d)); val sz = Size((o.w * s).toFloat(), (o.d * s).toFloat())
-                drawRect(Palette.Bad.copy(alpha = 0.35f), tl, sz)
-                drawRect(Palette.Bad, tl, sz, style = Stroke(3f))
-            }
-        }
-
-        // north arrow and scale bar
-        drawLabel(measurer, "N ↑  (sheet up)", Offset(size.width - with(density) { 104.dp.toPx() }, 8f), labelColor)
-        val barM = if (s > 40) 5.0 else if (s > 12) 10.0 else 20.0
-        val x0 = pad; val y0 = size.height - pad * 0.7f
-        drawLine(labelColor, Offset(x0, y0), Offset(x0 + (barM * s).toFloat(), y0), 4f)
-        drawLabel(measurer, "${barM.toInt()} m", Offset(x0, y0 - with(density) { 18.dp.toPx() }), labelColor)
-    }
-}
-
-private fun DrawScope.drawLabel(m: androidx.compose.ui.text.TextMeasurer, text: String, at: Offset, color: Color) {
-    drawText(m, text, at, TextStyle(color = color, fontSize = 11.sp))
-}
-
 // ---------------------------------------------------------------- editors
 
 @Composable
-private fun PartDialog(initial: Part, onDismiss: () -> Unit, onSave: (Part) -> Unit) {
+internal fun PartDialog(initial: Part, onDismiss: () -> Unit, onSave: (Part) -> Unit) {
     var d by remember { mutableStateOf(initial) }
     val ok = d.w >= 1 && d.d >= 1 && d.name.isNotBlank()
     AlertDialog(
@@ -332,7 +248,7 @@ private fun PartDialog(initial: Part, onDismiss: () -> Unit, onSave: (Part) -> U
 }
 
 @Composable
-private fun ObstacleDialog(initial: Obstacle, onDismiss: () -> Unit, onSave: (Obstacle) -> Unit) {
+internal fun ObstacleDialog(initial: Obstacle, onDismiss: () -> Unit, onSave: (Obstacle) -> Unit) {
     var d by remember { mutableStateOf(initial) }
     val ok = d.w > 0 && (d.shape == "round" || d.d > 0) && d.h > 0 && d.name.isNotBlank()
     AlertDialog(
@@ -359,4 +275,22 @@ private fun ObstacleDialog(initial: Obstacle, onDismiss: () -> Unit, onSave: (Ob
         confirmButton = { TextButton(onClick = { onSave(d) }, enabled = ok) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun SelectedPanel(sel: Sel?, parts: List<Part>, obstacles: List<Obstacle>, onEdit: (Sel) -> Unit, onDelete: (Sel) -> Unit) {
+    val name = sel?.let { if (it.obstacle) obstacles.getOrNull(it.index)?.name else parts.getOrNull(it.index)?.name }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            if (sel == null || name == null) "Tap a box to select it, then edit or delete it here." else "Selected: $name",
+            Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (sel != null && name != null) {
+            Icon(Icons.Rounded.Edit, "Edit details", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp).bounceClick { onEdit(sel) }.padding(9.dp))
+            Icon(Icons.Rounded.Delete, "Delete", tint = Palette.Bad, modifier = Modifier.size(40.dp).bounceClick { onDelete(sel) }.padding(9.dp))
+        }
+    }
 }

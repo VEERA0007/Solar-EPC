@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -55,14 +57,17 @@ import com.solarframe.app.ui.screens.DesignScreen
 import com.solarframe.app.ui.screens.ProjectScreen
 import com.solarframe.app.ui.screens.RoofScreen
 import com.solarframe.app.ui.screens.SettingsDialog
+import com.solarframe.app.ui.screens.SiteScreen
+import com.solarframe.app.ui.screens.WelcomeScreen
 import com.solarframe.app.ui.screens.ShadingScreen
 import com.solarframe.app.ui.theme.Palette
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    Project("Project", Icons.Rounded.Folder),
+    Site("Site", Icons.Rounded.MyLocation),
     Roof("Roof", Icons.Rounded.GridView),
+    Setup("Setup", Icons.Rounded.Folder),
     Design("Design", Icons.Rounded.Engineering),
-    Shading("Shading", Icons.Rounded.WbSunny),
+    Shading("Shade", Icons.Rounded.WbSunny),
     Bom("BOM", Icons.Rounded.Inventory2),
 }
 
@@ -70,9 +75,22 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 fun SolarFrameApp(vm: AppViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var welcome by rememberSaveable { mutableStateOf(true) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize()) {
+      AnimatedContent(
+        targetState = welcome,
+        transitionSpec = { (fadeIn(tween(500)) + scaleIn(tween(500), initialScale = 0.96f)).togetherWith(fadeOut(tween(300))) },
+        label = "welcome",
+      ) { onWelcome ->
+        if (onWelcome) {
+            val started = vm.project.name != "New project" || vm.map != null || vm.project.parts.size != 1
+            WelcomeScreen(
+                vm.project.name, started,
+                onStart = { vm.newProject(); tab = Tab.Site.ordinal; welcome = false },
+                onContinue = { tab = if (vm.map != null) Tab.Roof.ordinal else Tab.Site.ordinal; welcome = false },
+            )
+        } else Column(Modifier.fillMaxSize()) {
             TopBar(vm, onSettings = { showSettings = true })
             Box(Modifier.weight(1f)) {
                 AnimatedContent(
@@ -85,7 +103,8 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
                     label = "tabs",
                 ) { t ->
                     when (Tab.entries[t]) {
-                        Tab.Project -> ProjectScreen(vm, onNext = { tab = Tab.Roof.ordinal })
+                        Tab.Site -> SiteScreen(vm, onRoof = { tab = Tab.Roof.ordinal })
+                        Tab.Setup -> ProjectScreen(vm, onNext = { tab = Tab.Design.ordinal })
                         Tab.Roof -> RoofScreen(vm, onDesign = { tab = Tab.Design.ordinal })
                         Tab.Design -> DesignScreen(vm)
                         Tab.Shading -> ShadingScreen(vm)
@@ -95,6 +114,7 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
             }
             BottomBar(tab) { tab = it }
         }
+      }
     }
     if (showSettings) SettingsDialog(vm, onDismiss = { showSettings = false })
 }

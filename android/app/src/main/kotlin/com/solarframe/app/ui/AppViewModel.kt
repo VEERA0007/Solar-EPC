@@ -4,19 +4,29 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarframe.app.data.ApiException
 import com.solarframe.app.data.DesignResult
 import com.solarframe.app.data.Engine
 import com.solarframe.app.data.LocalEngine
+import com.solarframe.app.data.Part
 import com.solarframe.app.data.Project
+import com.solarframe.app.data.SiteException
+import com.solarframe.app.data.SiteFiles
+import com.solarframe.app.data.SiteMapState
+import com.solarframe.app.data.SiteTools
 import com.solarframe.app.data.ShadingResult
 import com.solarframe.app.data.SiteEstimate
 import com.solarframe.app.data.SolarApi
 import com.solarframe.app.data.Store
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where a long server call stands. [Done] remembers the project it was computed for so the screen can say "out of date". */
 sealed interface Load<out T> {
@@ -53,10 +63,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var online: Boolean? by mutableStateOf(null)
         private set
 
+    // ---- the site: live location, satellite picture, 360° video frames
+    private val files = SiteFiles(app)
+    var map: SiteMapState? by mutableStateOf(null)
+        private set
+    var frames: List<ImageBitmap> by mutableStateOf(emptyList())
+        private set
+    var locBusy by mutableStateOf(false)
+        private set
+    var mapBusy by mutableStateOf(false)
+        private set
+    var videoBusy by mutableStateOf(false)
+        private set
+    var accuracyM: Float? by mutableStateOf(null)
+        private set
+    var siteProblem: String? by mutableStateOf(null)
+        private set
+    var videoProblem: String? by mutableStateOf(null)
+        private set
+
     private var designJob: Job? = null
     private var shadingJob: Job? = null
 
-    init { checkServer() }
+    init {
+        checkServer()
+        viewModelScope.launch {
+            val (m, f) = withContext(Dispatchers.IO) { files.loadMap() to files.loadFrames() }
+            map = m; frames = f
+        }
+    }
 
     val designIsStale: Boolean get() = (design as? Load.Done)?.let { it.forProject != project } ?: false
     val shadingIsStale: Boolean get() = (shading as? Load.Done)?.let { it.forProject != project } ?: false
@@ -67,12 +102,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newProject() {
+        files.clearMap(); map = null; accuracyM = null; siteProblem = null
         designJob?.cancel(); shadingJob?.cancel()
         project = Project()
         store.saveProject(project)
         design = Load.Idle
         shading = Load.Idle
         siteNote = null
+    }
+
+    fun setSiteProblem(msg: String?) { siteProblem = msg }
+
+    /** Reads the phone's real-time position (the location permission must already be granted), then fetches the map. */
+    fun useLiveLocation(zoom: Int = 19) {
+        if (locBusy || mapBusy) return
+        locBusy = true; siteProblem = null
+        viewModelScope.launch {
+            val loc = SiteTools.currentLocation(getApplication())
+            locBusy = false
+            if (loc == null) {
+                siteProblem = "Could not get your location. Switch location on, go near a window or outside, and try again."
+                return@launch
+            }
+            accuracyM = if (loc.hasAccuracy()) loc.accuracy else null
+            edit { it.copy(lat = loc.latitude, lon = loc.longitude, sheetTopDeg = 0.0) }
+            captureMap(zoom, resetShapes = true)
+        }
+    }
+
+    /** Downloads the satellite picture for the project's coordinates. With [resetShapes] the roof starts again from a fresh rectangle. */
+    fun captureMap(zoom: Int = map?.view?.zoom ?: 19, resetShapes: Boolean = false) {
+        if (mapBusy) return
+        mapBusy = true; siteProblem = null
+        val p = project
+        viewModelScope.launch {
+            try {
+                val (bmp, view) = SiteTools.captureMap(p.lat, p.lon, zoom)
+                withContext(Dispatchers.IO) { files.saveMap(bmp, view) }
+                map = SiteMapState(bmp.asImageBitmap(), view)
+                if (resetShapes) {
+                    edit { it.copy(sheetTopDeg = 0.0, parts = listOf(Part("Main roof", -6.0, -5.0, 12.0, 10.0)), obstacles = emptyList()) }
+                    design = Load.Idle; shading = Load.Idle
+                }
+                estimateSite()
+            } catch (e: SiteException) {
+                siteProblem = e.message
+            } catch (e: Exception) {
+                siteProblem = "Could not get the map picture. Check the internet connection."
+            } finally {
+                mapBusy = false
+            }
+        }
+    }
+
+    /** Takes still frames out of a 360° video the user chose, as reference pictures while drawing the roof. */
+    fun importVideo(uri: Uri) {
+        if (videoBusy) return
+        videoBusy = true; videoProblem = null
+        viewModelScope.launch {
+            try {
+                val bmps = SiteTools.extractFrames(getApplication(), uri)
+                withContext(Dispatchers.IO) { files.saveFrames(bmps) }
+                frames = bmps.map { it.asImageBitmap() }
+            } catch (e: SiteException) {
+                videoProblem = e.message
+            } catch (e: Exception) {
+                videoProblem = "Could not read that video."
+            } finally {
+                videoBusy = false
+            }
+        }
     }
 
     fun setEngine(useServer: Boolean, url: String) {
