@@ -8,7 +8,7 @@ pressure and IS 800 member checks -> automatic section sizing (smallest ladder s
 """
 import math
 
-from . import analysis, auto, bom, survey, wind
+from . import analysis, auto, bom, struct3d, survey, wind
 
 DISCLAIMER = ("PRELIMINARY: every wind coefficient and section is an estimate until a qualified structural "
               "engineer confirms it. Nothing here is approved for construction.")
@@ -292,7 +292,43 @@ def evaluate(p, fixed_level=None):
         out["bom"] = {"result": rb, "csv": bom.csv_of(rb), "totalKg": rb["total"], "title": rb["title"]}
         out["_runs"] = t["runs"]            # kept for exports; stripped before the API sends the answer
         out["_S"] = S
+    try:
+        out["structure"] = structure(p, res, sin, out["design"])
+    except Exception as e:              # the drawing of the frame must never take the design down
+        out["structure"] = None
+        out["notes"].append("The 3D frame could not be built: %s" % e)
     return out
+
+
+ROLE_ORDER = ["col", "raf", "pur", "brc"]
+
+
+def structure(p, res, sin, design):
+    """The real steel members of every table, in sheet coordinates (metres): [role, x1, y1, z1, x2, y2, z2] per member,
+    role 0 column, 1 rafter, 2 purlin, 3 brace or tie. Same builder the analysis uses."""
+    st = merged(STRUCT_DEFAULTS, p.get("structure"))
+    d = design
+    cfg = {"S": {"frameSpacing": st["frameSpacingMm"], "colSpacingH": st["colSpacingMm"], "colInset": st["colInsetMm"],
+                 "rafterOvh": st["rafterOvhMm"], "purlinOvh": st["purlinOvhMm"]},
+           "sec": {"pur": analysis.section("RHS", d["purlin"]["b"], d["purlin"]["h"], d["purlin"]["t"]),
+                   "raf": analysis.section("RHS", d["rafter"]["b"], d["rafter"]["h"], d["rafter"]["t"]),
+                   "col": analysis.section("CHS", d["column"]["d"], None, d["column"]["t"]),
+                   "brc": analysis.section("CHS", d["brace"]["d"], None, d["brace"]["t"])},
+           "labels": {"pur": "RHS %gx%gx%g" % (d["purlin"]["b"], d["purlin"]["h"], d["purlin"]["t"]),
+                      "raf": "RHS %gx%gx%g" % (d["rafter"]["b"], d["rafter"]["h"], d["rafter"]["t"]),
+                      "col": "CHS %gx%g" % (d["column"]["d"], d["column"]["t"]),
+                      "brc": "CHS %gx%g" % (d["brace"]["d"], d["brace"]["t"])},
+           "fixed": False, "tieFrac": st["tieFrac"], "brcFrac": st["brcFrac"]}
+    m = struct3d.members(res, sin, cfg)
+    if m.get("state") != "ok":
+        return None
+    r3 = lambda v: round(float(v), 3)
+    tabs = []
+    for t in m["tables"]:
+        tabs.append({"name": t["name"], "level": t["level"], "members": [
+            [ROLE_ORDER.index(x["role"]) if x["role"] in ROLE_ORDER else 3] + [r3(v) for v in x["a"]] + [r3(v) for v in x["b"]]
+            for x in t["members"]]})
+    return {"tables": tabs, "schedule": m["schedule"], "labels": cfg["labels"], "warnings": m.get("warnings", [])}
 
 
 def public(out):

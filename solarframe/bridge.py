@@ -11,7 +11,7 @@ import threading
 import urllib.parse
 import uuid
 
-from . import auto, pipeline, shading, staad, survey
+from . import auto, dxf, pipeline, shading, staad, survey
 
 MAX_DESIGNS = 50
 _store = collections.OrderedDict()
@@ -62,7 +62,9 @@ def evaluate(body, q):
     if out.get("_runs"):
         did = uuid.uuid4().hex[:12]
         with _lock:
-            _store[did] = {"runs": out["_runs"], "S": out["_S"], "bom": out["bom"], "name": p.get("name") or "Project"}
+            _store[did] = {"runs": out["_runs"], "S": out["_S"], "bom": out["bom"], "name": p.get("name") or "Project",
+                           "project": p, "res": out["survey"], "sin": pipeline.survey_input(p),
+                           "structure": out.get("structure")}
             while len(_store) > MAX_DESIGNS:
                 _store.popitem(last=False)
         pub["designId"] = did
@@ -80,14 +82,28 @@ def shade(body):
     res = survey.calc(sin)
     if res.get("state") != "ok":
         return _ok({"state": res.get("state"), "missing": res.get("warnings", [])})
-    sm = shading.analyse(res, sin, {})
+    sm = shading.analyse(res, sin, _shade_opts(p))
     if sm.get("state") != "ok":
         return _ok({"state": sm.get("state"), "missing": sm.get("warnings", [])})
     return _ok({
         "state": "ok", "modules": sm["modules"], "totalLossPct": sm["totalLossPct"], "levels": sm["levels"],
-        "tables": [{k: t[k] for k in ("name", "part", "level", "modules", "lossPct", "monthLossPct")} for t in sm["tables"]],
+        "electricalLossPct": sm["electricalLossPct"], "diffuseLossPct": sm["diffuseLossPct"],
+        "diffuseFraction": sm["diffuseFraction"], "totalWithDiffusePct": sm["totalWithDiffusePct"],
+        "electricalWithDiffusePct": sm["electricalWithDiffusePct"], "settings": sm["settings"],
+        "tables": [{k: t[k] for k in ("name", "part", "level", "modules", "lossPct", "electricalLossPct", "monthLossPct")} for t in sm["tables"]],
         "heatmap": [[c["frac"] for c in row] for row in sm["grid"]],
         "heatmapHours": [c["h"] for c in sm["grid"][0]] if sm["grid"] else []})
+
+
+def _shade_opts(p):
+    """shadingAccuracy 'standard' = 4x4 points per module, hourly; anything else (default) = 6x6 points, every half hour."""
+    if str(p.get("shadingAccuracy") or "detailed").lower() == "standard":
+        return {}
+    return {"n": 6, "step": 0.5}
+
+
+def _safe(name):
+    return "".join(c if c.isalnum() or c in "-_" else "_" for c in str(name))[:40] or "design"
 
 
 def _design(did):
@@ -113,6 +129,20 @@ def export(did, what, q):
             return _err("block must be between 0 and %d" % (len(d["runs"]) - 1))
         txt = staad.build(d["runs"][i], "%s %s" % (d["name"], d["S"]["blocks"][i]["name"]))
         return 200, "text/plain", txt, "block%d.std" % (i + 1)
+    if what == "plan.dxf":
+        txt = dxf.build(d["name"], d["project"], d["res"], d.get("structure"))
+        return 200, "application/dxf", txt, "%s_plan.dxf" % _safe(d["name"])
+    if what == "scene.dae":
+        return 200, "model/vnd.collada+xml", shading.dae_scene(d["res"], d["name"]), "%s_PVsyst_scene.dae" % _safe(d["name"])
+    if what == "shading-factors.csv":
+        fine = q.get("fine") == "1"
+        ft = shading.factor_table(d["res"], d["sin"], {"azStep": 10 if fine else 15, "hStep": 5 if fine else 10})
+        return 200, "text/csv", shading.csv_factor(ft, d["sin"]["lat"]), "%s_shading_factors.csv" % _safe(d["name"])
+    if what == "shading-hourly.csv":
+        sm = shading.analyse(d["res"], d["sin"], _shade_opts(d["project"]))
+        if sm.get("state") != "ok":
+            return _err("No shading result: %s" % ", ".join(sm.get("missing", [])))
+        return 200, "text/csv", shading.csv_hourly(sm), "%s_shading_hourly.csv" % _safe(d["name"])
     return _err("Unknown export", 404)
 
 

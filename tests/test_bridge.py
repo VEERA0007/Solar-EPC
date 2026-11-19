@@ -32,3 +32,59 @@ def test_design_then_exports_through_the_same_door():
     assert st == 200 and csv.startswith("Block,Sr. No.")
     st, std = call("GET", "/v1/designs/%s/staad.std?block=1" % d["designId"])
     assert st == 200 and "STAAD SPACE" in std
+
+
+def test_cad_and_pvsyst_exports_and_structure():
+    import copy
+    import json
+    from solarframe import bridge
+    from sample_project import SAMPLE
+    p = copy.deepcopy(SAMPLE)
+    p["parts"][0]["rot"] = 10.0                   # a roof that is not square to the sheet
+    st, _, body, _ = bridge.handle("POST", "/v1/evaluate", json.dumps(p))
+    d = json.loads(body)
+    assert st == 200 and d["state"] in ("pass", "fail") and d["summary"]["modules"] > 0
+    # the real frame: every table has members, all inside a sensible box above the roof
+    tabs = d["structure"]["tables"]
+    assert tabs and all(t["members"] for t in tabs)
+    assert all(m[0] in (0, 1, 2, 3) and -1 <= m[3] <= 6 and -1 <= m[6] <= 6 for t in tabs for m in t["members"])
+    did = d["designId"]
+    st, ct, dxf_txt, fn = bridge.handle("GET", "/v1/designs/%s/plan.dxf" % did)
+    assert st == 200 and fn.endswith(".dxf") and dxf_txt.rstrip().endswith("EOF")
+    assert dxf_txt.count("3DFACE") >= d["summary"]["modules"] and "COLUMN" in dxf_txt and "DIMENSIONS" in dxf_txt
+    lines = dxf_txt.split("\n")
+    assert len(lines) % 2 == 1                    # group-code / value pairs, then the trailing newline
+    st, _, dae, fn = bridge.handle("GET", "/v1/designs/%s/scene.dae" % did)
+    assert st == 200 and "<COLLADA" in dae
+    st, _, csv, _ = bridge.handle("GET", "/v1/designs/%s/shading-factors.csv" % did)
+    assert st == 200 and csv.startswith("# SolarFrame")
+
+
+def test_shading_reports_electrical_and_diffuse_loss():
+    import copy
+    import json
+    from solarframe import bridge
+    from sample_project import SAMPLE
+    st, _, body, _ = bridge.handle("POST", "/v1/shading", json.dumps(copy.deepcopy(SAMPLE)))
+    r = json.loads(body)
+    assert st == 200 and r["state"] == "ok"
+    assert r["electricalLossPct"] >= r["totalLossPct"] >= 0          # bypass-diode loss is never below the plain shaded share
+    assert 0 <= r["diffuseLossPct"] < 30 and r["settings"]["stepHours"] == 0.5
+    assert abs(r["totalWithDiffusePct"] - ((1 - r["diffuseFraction"]) * r["totalLossPct"] + r["diffuseFraction"] * r["diffuseLossPct"])) < 1e-9
+
+
+def test_rotated_part_keeps_modules_inside_the_roof():
+    import copy
+    from solarframe import pipeline, survey
+    from sample_project import SAMPLE
+    p = copy.deepcopy(SAMPLE)
+    p["parts"][0]["rot"] = 25.0
+    res = survey.calc(pipeline.survey_input(p))
+    assert res["state"] == "ok" and res["modules"] > 0
+    from solarframe import place
+    poly = survey.part_rect(p["parts"][0])
+    assert poly[1][1] != poly[0][1]                       # really turned
+    for tb in res["tables"]:
+        for c in tb["cells"]:
+            ctr = [sum(q[0] for q in c) / 4, sum(q[1] for q in c) / 4]
+            assert place.in_poly(ctr, poly)

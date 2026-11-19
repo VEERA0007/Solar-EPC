@@ -50,6 +50,20 @@ def rect_pts(x, y, w, d):
     return [[x, y], [x + w, y], [x + w, y + d], [x, y + d]]
 
 
+def part_rect(p):
+    """Corners of a roof part. Table parts may be turned by p["rot"] degrees (counter-clockwise, about the part centre),
+    so a roof that is not square to the sheet can be drawn as it stands."""
+    r = p.get("rot") or 0
+    if p.get("kind") == "flush" or not r:
+        return rect_pts(p["x"], p["y"], p["w"], p["d"])
+    cx = p["x"] + p["w"] / 2
+    cy = p["y"] + p["d"] / 2
+    c = math.cos(r * RAD)
+    s = math.sin(r * RAD)
+    return [[cx + a * c - b * s, cy + a * s + b * c] for a, b in
+            ((-p["w"] / 2, -p["d"] / 2), (p["w"] / 2, -p["d"] / 2), (p["w"] / 2, p["d"] / 2), (-p["w"] / 2, p["d"] / 2))]
+
+
 def hull(pts):
     p = sorted((list(q) for q in pts), key=lambda a: (a[0], a[1]))
     if len(p) < 3:
@@ -254,7 +268,7 @@ def calc(inp):
         res["dPlan"] = dPlan
     for pi, p in enumerate(parts):
         name = p.get("name") or ("Part %d" % (pi + 1))
-        rect = rect_pts(p["x"], p["y"], p["w"], p["d"])
+        rect = part_rect(p)
         out = {"name": name, "kind": "flush" if p.get("kind") == "flush" else "table", "modules": 0, "tables": [],
                "cells": [], "zones": [], "area": p["w"] * p["d"]}
         if p.get("kind") == "flush":
@@ -465,7 +479,7 @@ def iso_model(res, inp, ps, theta, el, stm=None):
         if p.get("use") is False:
             continue
         lv = p.get("level") or 0
-        floors.append({"pts": [[q[0], q[1], lv] for q in rect_pts(p["x"], p["y"], p["w"], p["d"])], "kind": "floor"})
+        floors.append({"pts": [[q[0], q[1], lv] for q in part_rect(p)], "kind": "floor"})
     if ps and ps.get("state") == "ok":
         for z in ps["shadows"]:
             shadows.append({"pts": [[q[0], q[1], 0] for q in z], "kind": "shadow"})

@@ -61,7 +61,12 @@ def make_module(P, tab, nu, nv):
             u = (i + .5) / nu
             v = (j + .5) / nv
             pts.append([P[0][a] + u * (P[1][a] - P[0][a]) + v * (P[3][a] - P[0][a]) for a in range(3)])
-    return {"P": P, "n": nm, "c": c, "pts": pts, "_pa": np.array(pts, dtype=float), "tab": tab,
+    # three bypass-diode sub-strings run across the module, stacked along its long edge
+    lu = math.sqrt(sum((P[1][a] - P[0][a]) ** 2 for a in range(3)))
+    lv = math.sqrt(sum((P[3][a] - P[0][a]) ** 2 for a in range(3)))
+    band = np.array([min(2, int(3 * ((j if lv >= lu else i)) / (nv if lv >= lu else nu)))
+                     for i in range(nu) for j in range(nv)], dtype=int)
+    return {"P": P, "n": nm, "c": c, "pts": pts, "_pa": np.array(pts, dtype=float), "_band": band, "tab": tab,
             "zTop": max(P[0][2], P[1][2], P[2][2], P[3][2]), "zBot": min(P[0][2], P[1][2], P[2][2], P[3][2])}
 
 
@@ -84,8 +89,8 @@ def scene(res, opts=None):
             mods.append(make_module(P, ti, n, n))
         tabs.append(tinfo)
     for o in res["obstacles"]:
-        if not o["h"] > 0:
-            continue
+        if not o["h"] > 0 or str(o.get("name") or "").strip().lower().startswith("walkway"):
+            continue                              # a walkway is a keep-out strip on the floor, not a shadow caster
         obs.append({"poly": [SV.sheet_to_en(q, res["top"]) for q in o["poly"]], "base": o["base"] if o["base"] > 0 else 0,
                     "top": o["h"], "name": o["name"]})
     zmax = -1e9
@@ -202,8 +207,8 @@ def hits_modules_any(Pts, S, N, Q):
     return ok.any(axis=1)
 
 
-def shaded_fraction(sc, mi, S, obsList, nbr):
-    """Shaded fraction of module mi for a sun, given blockers: obstacle list and neighbour module indices."""
+def shaded_hits(sc, mi, S, obsList, nbr):
+    """Boolean per sample point of module mi: is it in shadow for this sun, given blockers (obstacles, neighbour modules)."""
     m = sc["mods"][mi]
     Pts = m.get("_pa")
     if Pts is None:
@@ -215,11 +220,31 @@ def shaded_fraction(sc, mi, S, obsList, nbr):
         N, Q = _module_arrays(sc)
         idx = np.asarray(nbr, dtype=int)
         hit |= hits_modules_any(Pts, S, N[idx], Q[idx])
-    return float(hit.sum()) / Pts.shape[0]
+    return hit
 
 
-def sun_step(sc, alt, az):
-    """Whole scene for one sun: fraction per module."""
+def shaded_fraction(sc, mi, S, obsList, nbr):
+    """Shaded fraction of module mi for a sun, given blockers: obstacle list and neighbour module indices."""
+    h = shaded_hits(sc, mi, S, obsList, nbr)
+    return float(h.sum()) / h.shape[0]
+
+
+def electrical_loss(m, hit):
+    """Output lost to the bypass diodes: a sub-string with a quarter or more of its points shaded is bypassed (a third of
+    the module); less than that is lost in proportion, four times over. Conservative; PVsyst's module-string result
+    usually lies between this and the plain shaded fraction."""
+    band = m["_band"]
+    lost = 0.0
+    for b in range(3):
+        sel = band == b
+        n = int(sel.sum())
+        if n:
+            lost += min(1.0, 4.0 * float(hit[sel].sum()) / n) / 3.0
+    return lost
+
+
+def sun_step(sc, alt, az, elec=None):
+    """Whole scene for one sun: shaded fraction per module. If a list is given, the bypass-diode loss per module is stored in it."""
     S = sun_vec(alt, az)
     mods = sc["mods"]
     out = [0.0] * len(mods)
@@ -237,7 +262,10 @@ def sun_step(sc, alt, az):
             if dx * S[0] + dy * S[1] < 0:
                 continue                      # blocker must lie toward the sun
             nbr.append(j)
-        out[mi] = shaded_fraction(sc, mi, S, sc["obs"], nbr)
+        hit = shaded_hits(sc, mi, S, sc["obs"], nbr)
+        out[mi] = float(hit.sum()) / hit.shape[0]
+        if elec is not None:
+            elec[mi] = electrical_loss(m, hit)
     return out
 
 
@@ -254,15 +282,17 @@ def month_step(sc, lat, mIdx, hours):
         sun = SE.sun_pos(lat, nd, h)
         if sun["alt"] < 3:
             continue                          # below 3 degrees: no beam counted
-        fr = sun_step(sc, sun["alt"], sun["az"])
+        el = [0.0] * len(sc["mods"])
+        fr = sun_step(sc, sun["alt"], sun["az"], el)
         I = dni(sun["alt"])
-        perTab = [{"wsum": 0.0, "lsum": 0.0, "mods": 0, "fr": 0.0} for _ in sc["tabs"]]
+        perTab = [{"wsum": 0.0, "lsum": 0.0, "esum": 0.0, "mods": 0, "fr": 0.0} for _ in sc["tabs"]]
         for mi, m in enumerate(sc["mods"]):
             inc = incidence(sc, mi, sun["alt"], sun["az"])
             w = I * inc
             t = perTab[m["tab"]]
             t["wsum"] += w
             t["lsum"] += w * fr[mi]
+            t["esum"] += w * el[mi]
             t["mods"] += 1
             t["fr"] += fr[mi]
         rows.append({"h": h, "alt": sun["alt"], "az": sun["az"], "dni": I, "perTab": perTab})
@@ -271,7 +301,7 @@ def month_step(sc, lat, mIdx, hours):
 
 def summarise(sc, months):
     tabs = [{"name": t["name"], "part": t["part"], "level": t["level"], "modules": t["modules"], "w": 0.0, "l": 0.0,
-             "mon": [{"w": 0.0, "l": 0.0} for _ in months], "hourFrac": 0, "worst": None} for t in sc["tabs"]]
+             "e": 0.0, "mon": [{"w": 0.0, "l": 0.0} for _ in months], "hourFrac": 0, "worst": None} for t in sc["tabs"]]
     for mi, mo in enumerate(months):
         dm = MDAYS[mo["m"] - 1]
         for r in mo["rows"]:
@@ -279,15 +309,18 @@ def summarise(sc, months):
                 t = tabs[ti]
                 t["w"] += p["wsum"] * dm
                 t["l"] += p["lsum"] * dm
+                t["e"] += p["esum"] * dm
                 t["mon"][mi]["w"] += p["wsum"] * dm
                 t["mon"][mi]["l"] += p["lsum"] * dm
                 f = p["fr"] / p["mods"] if p["mods"] else 0
                 if not t["worst"] or f > t["worst"]["frac"]:
                     t["worst"] = {"frac": f, "month": mo["m"], "h": r["h"]}
-    tw = tl = 0.0
+    tw = tl = te = 0.0
     lev = {}
     for t in tabs:
         t["lossPct"] = 100 * t["l"] / t["w"] if t["w"] > 0 else 0
+        t["electricalLossPct"] = 100 * t["e"] / t["w"] if t["w"] > 0 else 0
+        te += t["e"]
         t["monthLossPct"] = [100 * x["l"] / x["w"] if x["w"] > 0 else 0 for x in t["mon"]]
         tw += t["w"]
         tl += t["l"]
@@ -308,7 +341,24 @@ def summarise(sc, months):
             f = sum(p["fr"] for p in r["perTab"])
             row.append({"h": r["h"], "frac": f / m if m else 0})
         grid.append(row)
-    return {"tables": tabs, "levels": levels, "totalLossPct": 100 * tl / tw if tw > 0 else 0, "grid": grid, "months": months}
+    return {"tables": tabs, "levels": levels, "totalLossPct": 100 * tl / tw if tw > 0 else 0,
+            "electricalLossPct": 100 * te / tw if tw > 0 else 0, "grid": grid, "months": months}
+
+
+def diffuse_loss(sc):
+    """Share of the isotropic sky light that the obstacles and the other rows block, as seen by each module: 24 sky
+    patches (3 heights x 8 directions), each weighted by its solid angle and by how squarely it faces the module."""
+    num = den = 0.0
+    for alt in (15, 40, 70):
+        for k in range(8):
+            az = k * 45 + 22.5
+            fr = sun_step(sc, alt, az)
+            ca = math.cos(alt * RAD)
+            for mi in range(len(sc["mods"])):
+                w = incidence(sc, mi, alt, az) * ca
+                num += w * fr[mi]
+                den += w
+    return 100 * num / den if den > 0 else 0.0
 
 
 def analyse(res, inp, opts=None):
@@ -332,6 +382,12 @@ def analyse(res, inp, opts=None):
     sm["state"] = "ok"
     sm["modules"] = len(sc["mods"])
     sm["lat"] = lat
+    fd = opts.get("diffuseFraction", 0.25)
+    sm["diffuseLossPct"] = diffuse_loss(sc)
+    sm["diffuseFraction"] = fd
+    sm["totalWithDiffusePct"] = (1 - fd) * sm["totalLossPct"] + fd * sm["diffuseLossPct"]
+    sm["electricalWithDiffusePct"] = (1 - fd) * sm["electricalLossPct"] + fd * sm["diffuseLossPct"]
+    sm["settings"] = {"gridPerModule": opts.get("n") or 4, "stepHours": step, "samples": len(sc["mods"])}
     return sm
 
 
