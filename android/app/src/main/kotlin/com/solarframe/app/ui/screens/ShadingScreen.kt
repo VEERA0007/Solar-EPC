@@ -178,7 +178,7 @@ private fun PvsystCard(r: ShadingResult, vm: AppViewModel) {
     val safe = com.solarframe.app.data.ShareFile.safeName(vm.project.name)
     SoftCard {
         CardTitle("Loss breakdown, PVsyst style", "The same chain PVsyst follows: beam shading, then the bypass-diode effect, then the sky light that is blocked.")
-        fun row(label: String, v: Double) = UtilBar(label, (v / 10.0).coerceIn(0.0, 1.0), detail = String.format(Locale.US, "%.2f %%", v))
+        @Composable fun row(label: String, v: Double) = UtilBar(label, (v / 10.0).coerceIn(0.0, 1.0), detail = String.format(Locale.US, "%.2f %%", v))
         row("Beam shading (linear)", r.totalLossPct)
         row("With bypass diodes (electrical)", r.electricalLossPct)
         row("Diffuse sky light blocked", r.diffuseLossPct)
