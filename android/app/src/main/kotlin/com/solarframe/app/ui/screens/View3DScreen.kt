@@ -1,6 +1,8 @@
 package com.solarframe.app.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -255,11 +257,14 @@ fun View3DScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         item {
             Stagger(1) {
                 SoftCard {
-                    Scene3D(
-                        scene, sun, showShadows, yaw, pitch, dist,
-                        onOrbit = { dy, dp, z -> yaw -= dy; pitch = (pitch + dp).coerceIn(0.08f, 1.5f); dist = (dist / z).coerceIn((scene.radius * 0.8).toFloat(), (scene.radius * 9).toFloat()) },
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)),
-                    )
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
+                        Scene3D(
+                            scene, sun, showShadows, yaw, pitch, dist,
+                            onOrbit = { dy, dp, z -> yaw -= dy; pitch = (pitch + dp).coerceIn(0.08f, 1.5f); dist = (dist / z).coerceIn((scene.radius * 0.8).toFloat(), (scene.radius * 9).toFloat()) },
+                            Modifier.fillMaxSize(),
+                        )
+                        com.solarframe.app.ui.RoboCompass(Modifier.align(Alignment.TopEnd).padding(8.dp), Math.toDegrees(yaw.toDouble()).toFloat(), if (sun.up) sun.azDeg.toFloat() else null)
+                    }
                     Text(
                         if (sun.up) "Sun ${sun.altDeg.toInt()}° high, from ${compass(sun.azDeg)}  ·  solar time ${clock(hour)}" else "The sun is below the horizon at ${clock(hour)}.",
                         style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,

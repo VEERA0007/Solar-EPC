@@ -65,6 +65,7 @@ import com.solarframe.app.ui.CardTitle
 import com.solarframe.app.ui.ChipRow
 import com.solarframe.app.ui.Kind
 import com.solarframe.app.ui.NumberField
+import com.solarframe.app.ui.RoboCompass
 import com.solarframe.app.ui.PrimaryButton
 import com.solarframe.app.ui.ScreenTitle
 import com.solarframe.app.ui.SoftButton
@@ -78,6 +79,7 @@ import kotlinx.coroutines.withContext
 fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val p = vm.project
+    val noonAz = remember(p.lat) { com.solarframe.app.data.Sun.position(p.lat, java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR), 12.0).azDeg.toFloat() }
     var viewing by remember { mutableStateOf<ImageBitmap?>(null) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -126,10 +128,10 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
                     if (m == null) {
                         Text("No picture yet. Use your live location above.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        Image(
-                            m.image, "Satellite picture of the site", contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(18.dp)),
-                        )
+                        Box(Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(18.dp))) {
+                            Image(m.image, "Satellite picture of the site", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            RoboCompass(Modifier.align(Alignment.TopEnd).padding(8.dp), 0f, noonAz)
+                        }
                         Text("Picture covers about ${(m.view.widthM).toInt()} m across. Imagery © Esri.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ChipRow(listOf("Wide", "Normal", "Close"), (m.view.zoom - 18).coerceIn(0, 2)) { i -> vm.captureMap(18 + i) }
                         PrimaryButton("Next: trace the roof", onClick = onRoof, icon = Icons.Rounded.GridView)
@@ -144,10 +146,10 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
                     CardTitle("3  Site drawing (optional)", "Upload the measured drawing or sketch of this site. Tell SolarFrame one real length on it and the roof is traced to scale.")
                     val d = vm.drawing
                     if (d != null) {
-                        Image(
-                            d.image, "Site drawing", contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(18.dp)).background(Color.White),
-                        )
+                        Box(Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(18.dp)).background(Color.White)) {
+                            Image(d.image, "Site drawing", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                            RoboCompass(Modifier.align(Alignment.TopEnd).padding(8.dp), 0f, noonAz)
+                        }
                         Text("Scale: 1 pixel = %.3f m, picture covers about %.0f m across.".format(d.view.mpp, d.view.widthM), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SoftButton("Set scale again", onClick = { vm.recalibrateDrawing() }, modifier = Modifier.weight(1f))
@@ -189,12 +191,13 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
     }
 
     viewing?.let { LookDialog(it) { viewing = null } }
-    vm.drawingDraft?.let { CalibrateDialog(it, onCancel = { vm.cancelDrawing() }, onDone = { mpp -> vm.calibrateDrawing(mpp) }) }
+    vm.drawingDraft?.let { CalibrateDialog(it, onCancel = { vm.cancelDrawing() }, onDone = { mpp, n -> vm.calibrateDrawing(mpp, n) }) }
 }
 
 /** Tap two points whose real distance is known; the distance in metres gives the drawing's scale. */
 @Composable
-private fun CalibrateDialog(image: ImageBitmap, onCancel: () -> Unit, onDone: (Double) -> Unit) {
+private fun CalibrateDialog(image: ImageBitmap, onCancel: () -> Unit, onDone: (Double, Double) -> Unit) {
+    var north by remember { mutableStateOf(0f) }
     var a by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var b by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var metres by remember { mutableStateOf(10.0) }
@@ -222,6 +225,7 @@ private fun CalibrateDialog(image: ImageBitmap, onCancel: () -> Unit, onDone: (D
                         },
                 ) {
                     Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    RoboCompass(Modifier.align(Alignment.TopEnd).padding(8.dp), north)
                     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                         fun px(f: androidx.compose.ui.geometry.Offset) = androidx.compose.ui.geometry.Offset(ox + f.x * image.width * scale, oy + f.y * image.height * scale)
                         val red = Color(0xFFF43F5E)
@@ -230,6 +234,9 @@ private fun CalibrateDialog(image: ImageBitmap, onCancel: () -> Unit, onDone: (D
                         if (a != null && b != null) drawLine(red, px(a!!), px(b!!), 4f)
                     }
                 }
+                Text("Where does north point on this drawing? Turn the compass to match the drawing's north arrow (0° means north is already at the top).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Slider(value = north, onValueChange = { north = Math.round(it).toFloat() }, valueRange = -180f..180f)
+                Text("North is ${"%.0f".format(north)}° clockwise from the top.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                 NumberField("Real length of that line", metres, { v -> metres = v }, Modifier.fillMaxWidth(), "m")
                 Text(
                     if (pxDist > 0) "The line is %.0f pixels long.".format(pxDist) else "Tap the first point, then the second.",
@@ -237,7 +244,7 @@ private fun CalibrateDialog(image: ImageBitmap, onCancel: () -> Unit, onDone: (D
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SoftButton("Cancel", onClick = onCancel, modifier = Modifier.weight(1f))
-                    PrimaryButton("Use this scale", onClick = { onDone(metres / pxDist) }, enabled = pxDist > 5 && metres > 0, modifier = Modifier.weight(1f))
+                    PrimaryButton("Use this scale", onClick = { onDone(metres / pxDist, north.toDouble()) }, enabled = pxDist > 5 && metres > 0, modifier = Modifier.weight(1f))
                 }
             }
         }

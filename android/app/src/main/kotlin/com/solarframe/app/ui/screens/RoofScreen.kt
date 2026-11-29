@@ -57,6 +57,15 @@ import com.solarframe.app.data.Part
 import com.solarframe.app.data.Pt
 import com.solarframe.app.ui.AppViewModel
 import com.solarframe.app.ui.Banner
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.solarframe.app.data.Wand
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import com.solarframe.app.ui.CardTitle
 import com.solarframe.app.ui.ChipRow
 import com.solarframe.app.ui.Kind
@@ -85,6 +94,49 @@ fun RoofScreen(vm: AppViewModel, onDesign: () -> Unit, modifier: Modifier = Modi
     var newObs by remember { mutableStateOf(false) }
     var tool by remember { mutableStateOf(Tool.Move) }
     var sel by remember { mutableStateOf<Sel?>(null) }
+    var tolIdx by remember { mutableStateOf(1) }
+    var magicBusy by remember { mutableStateOf(false) }
+    var magicMsg by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val noonAz = remember(p.lat) {
+        val day = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+        com.solarframe.app.data.Sun.position(p.lat, day, 12.0).azDeg.toFloat()
+    }
+
+    fun magic(wx: Double, wy: Double) {
+        val m = vm.backdropMap ?: run { magicMsg = "There is no picture to look at yet."; return }
+        if (magicBusy) return
+        magicBusy = true; magicMsg = null
+        val roof = tool == Tool.MagicRoof
+        val tol = listOf(16, 30, 46)[tolIdx]
+        scope.launch {
+            val box = withContext(Dispatchers.Default) {
+                val bmp = m.image.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                val px = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                val v = m.view
+                Wand.select(px, bmp.width, bmp.height, (wx / v.mpp + v.originPx).toInt(), (v.originPy - wy / v.mpp).toInt(), tol)?.let { b ->
+                    // picture pixels to sheet metres (the picture is north-up; its y runs downwards)
+                    arrayOf(v.worldX(b.cx), v.worldY(b.cy), b.w * v.mpp, b.h * v.mpp, -b.turnDeg)
+                }
+            }
+            magicBusy = false
+            if (box == null) { magicMsg = "Could not find clear edges there. Try Loose or Tight, or tap nearer the middle."; return@launch }
+            val (cx, cy, w, d, rot) = box
+            if (roof) {
+                if (w < 1.0 || d < 1.0) { magicMsg = "That area is under 1 m. Try Loose, or draw it by hand."; return@launch }
+                val n = p.parts.size
+                vm.edit { pr -> pr.copy(parts = pr.parts + Part("Roof ${n + 1}", cx - w / 2, cy - d / 2, w, d, rot = rot)) }
+                sel = Sel(false, n); tool = Tool.Move
+            } else {
+                val n = p.obstacles.size
+                // objects are axis-aligned boxes: take the box around the turned fit
+                val rr = Math.toRadians(rot); val bw = abs(w * cos(rr)) + abs(d * sin(rr)); val bd = abs(w * sin(rr)) + abs(d * cos(rr))
+                vm.edit { pr -> pr.copy(obstacles = pr.obstacles + Obstacle("Obstacle ${n + 1}", "rect", cx - bw / 2, cy - bd / 2, maxOf(bw, 0.5), maxOf(bd, 0.5), 2.0)) }
+                sel = Sel(true, n); tool = Tool.Move; editObs = n
+            }
+        }
+    }
 
     LazyColumn(
         modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -100,16 +152,32 @@ fun RoofScreen(vm: AppViewModel, onDesign: () -> Unit, modifier: Modifier = Modi
                         if (vm.backdropMap != null && vm.backdrop == 0) "Imagery © Esri" else null, tool, sel, { sel = it },
                         { v -> vm.edit { pr -> pr.copy(parts = v) } }, { v -> vm.edit { pr -> pr.copy(obstacles = v) } },
                         { tool = Tool.Move },
-                        Modifier.fillMaxWidth().aspectRatio(0.9f).clip(RoundedCornerShape(18.dp)),
+                        modifier = Modifier.fillMaxWidth().aspectRatio(0.9f).clip(RoundedCornerShape(18.dp)),
+                        onMagic = { wx, wy -> magic(wx, wy) },
+                        sunAzDeg = noonAz,
                     )
                     if (vm.map != null && vm.drawing != null) Segmented(listOf("Satellite", "My drawing"), vm.backdrop, { vm.backdrop = it })
-                    ChipRow(listOf("Select / move", "Draw roof area", "Draw obstacle", "Draw walkway"), tool.ordinal) { tool = Tool.entries[it] }
-                    if (tool != Tool.Move) Text(
+                    ChipRow(listOf("Select / move", "Draw roof area", "Draw obstacle", "Draw walkway", "Auto roof (tap)", "Auto object (tap)"), tool.ordinal) { tool = Tool.entries[it] }
+                    if (tool == Tool.MagicRoof || tool == Tool.MagicObject) {
+                        Text(
+                            if (tool == Tool.MagicRoof) "Tap inside the roof on the picture. SolarFrame finds the roof edges by colour and fits a box. Adjust the corners after."
+                            else "Tap a tank, lift room or other object. SolarFrame boxes it, then you choose what it is.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                        )
+                        ChipRow(listOf("Tight", "Normal", "Loose"), tolIdx) { tolIdx = it }
+                        if (magicBusy) Text("Finding the edges…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        magicMsg?.let { Banner(it, Kind.Warn) }
+                        if (vm.backdropMap == null) Banner("Get the satellite picture or upload a drawing first.", Kind.Info)
+                    } else if (tool != Tool.Move) Text(
                         if (tool == Tool.DrawWalkway) "Drag along the path where people will walk (at least 0.5 m wide). Modules keep off it." else "Drag on the picture to draw a box (at least 1 m).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                     )
                     SelectedPanel(
                         sel, p.parts, p.obstacles,
+                        onNudge = { s, dx, dy, dr ->
+                            if (s.obstacle) vm.edit { pr -> pr.copy(obstacles = pr.obstacles.mapIndexed { k, o -> if (k == s.index) o.copy(x = o.x + dx, y = o.y + dy) else o }) }
+                            else vm.edit { pr -> pr.copy(parts = pr.parts.mapIndexed { k, o -> if (k == s.index) o.copy(x = o.x + dx, y = o.y + dy, rot = if (dr != 0.0 && o.kind != "flush") o.rot + dr else o.rot) else o }) }
+                        },
                         onEdit = { s -> if (s.obstacle) editObs = s.index else editPart = s.index },
                         onDelete = { s ->
                             if (s.obstacle) vm.edit { pr -> pr.copy(obstacles = pr.obstacles.filterIndexed { k, _ -> k != s.index }) }
@@ -259,6 +327,11 @@ internal fun ObstacleDialog(initial: Obstacle, onDismiss: () -> Unit, onSave: (O
         title = { Text("Obstacle") },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("What is it?", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChipRow(PRESETS.map { it.label }, PRESETS.indexOfFirst { it.label == d.name }.let { if (it < 0) -1 else it }) { i ->
+                    val q = PRESETS[i]
+                    d = d.copy(name = q.label, shape = q.shape, w = q.w, d = if (q.shape == "round") q.w else q.d, h = q.h)
+                }
                 TextInput("Name", d.name, { v -> d = d.copy(name = v) })
                 Segmented(listOf("Box", "Round"), if (d.shape == "round") 1 else 0, { i -> d = d.copy(shape = if (i == 1) "round" else "rect") })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -281,7 +354,7 @@ internal fun ObstacleDialog(initial: Obstacle, onDismiss: () -> Unit, onSave: (O
 }
 
 @Composable
-private fun SelectedPanel(sel: Sel?, parts: List<Part>, obstacles: List<Obstacle>, onEdit: (Sel) -> Unit, onDelete: (Sel) -> Unit) {
+private fun SelectedPanel(sel: Sel?, parts: List<Part>, obstacles: List<Obstacle>, onNudge: (Sel, Double, Double, Double) -> Unit, onEdit: (Sel) -> Unit, onDelete: (Sel) -> Unit) {
     val name = sel?.let { if (it.obstacle) obstacles.getOrNull(it.index)?.name else parts.getOrNull(it.index)?.name }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -296,4 +369,28 @@ private fun SelectedPanel(sel: Sel?, parts: List<Part>, obstacles: List<Obstacle
             Icon(Icons.Rounded.Delete, "Delete", tint = Palette.Bad, modifier = Modifier.size(40.dp).bounceClick { onDelete(sel) }.padding(9.dp))
         }
     }
+    if (sel != null && name != null) {
+        val canTurn = !sel.obstacle && parts.getOrNull(sel.index)?.kind != "flush"
+        Text("Fine adjust, 0.1 m per tap" + if (canTurn) " (1° for turn)" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftButton("◀ west", { onNudge(sel, -0.1, 0.0, 0.0) })
+            SoftButton("east ▶", { onNudge(sel, 0.1, 0.0, 0.0) })
+            SoftButton("▲ north", { onNudge(sel, 0.0, 0.1, 0.0) })
+            SoftButton("▼ south", { onNudge(sel, 0.0, -0.1, 0.0) })
+            if (canTurn) { SoftButton("⟲ 1°", { onNudge(sel, 0.0, 0.0, 1.0) }); SoftButton("⟳ 1°", { onNudge(sel, 0.0, 0.0, -1.0) }) }
+        }
+    }
 }
+
+private class Preset(val label: String, val shape: String, val w: Double, val d: Double, val h: Double)
+
+/** Typical roof objects with usual sizes; picking one sets the shape, size and height (all still editable). */
+private val PRESETS = listOf(
+    Preset("Water tank", "round", 1.5, 1.5, 1.7),
+    Preset("Lift / stair room", "rect", 2.5, 2.5, 2.6),
+    Preset("AC outdoor unit", "rect", 1.0, 0.6, 1.0),
+    Preset("Solar water heater", "rect", 2.0, 1.2, 1.5),
+    Preset("Parapet / wall", "rect", 4.0, 0.25, 1.0),
+    Preset("Chimney / vent", "round", 0.6, 0.6, 1.5),
+    Preset("Antenna / pole", "round", 0.3, 0.3, 4.0),
+)

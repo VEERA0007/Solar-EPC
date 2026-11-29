@@ -175,9 +175,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelDrawing() { draftBmp = null; drawingDraft = null }
 
     /** The user told us how long a line on the drawing really is: store the picture with that scale. */
-    fun calibrateDrawing(metresPerPixel: Double) {
-        val b = draftBmp ?: return
+    fun calibrateDrawing(metresPerPixel: Double, northDeg: Double = 0.0) {
+        val src = draftBmp ?: return
         viewModelScope.launch {
+            // north is up in the roof sheet, so a drawing whose north points elsewhere is turned to match
+            val b = withContext(Dispatchers.Default) {
+                if (kotlin.math.abs(northDeg) < 0.5) src else {
+                    val m = android.graphics.Matrix().apply { postRotate((-northDeg).toFloat(), src.width / 2f, src.height / 2f) }
+                    val turned = android.graphics.Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+                    val out = android.graphics.Bitmap.createBitmap(turned.width, turned.height, android.graphics.Bitmap.Config.ARGB_8888)
+                    val cv = android.graphics.Canvas(out); cv.drawColor(android.graphics.Color.WHITE); cv.drawBitmap(turned, 0f, 0f, null)
+                    out
+                }
+            }
             withContext(Dispatchers.IO) { files.saveDrawing(b, metresPerPixel) }
             drawing = SiteMapState(b.asImageBitmap(), MapView(0, project.lat, project.lon, b.width, b.height, b.width / 2.0, b.height / 2.0, metresPerPixel))
             backdrop = 1

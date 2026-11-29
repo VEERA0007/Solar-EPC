@@ -10,6 +10,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
+import kotlin.math.hypot
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +61,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class Tool { Move, DrawRoof, DrawObstacle, DrawWalkway }
+enum class Tool { Move, DrawRoof, DrawObstacle, DrawWalkway, MagicRoof, MagicObject }
 
 /** The roof area or obstacle currently selected in the editor. */
 data class Sel(val obstacle: Boolean, val index: Int)
@@ -114,6 +121,8 @@ fun SiteEditor(
     tool: Tool, sel: Sel?, onSel: (Sel?) -> Unit,
     onParts: (List<Part>) -> Unit, onObstacles: (List<Obstacle>) -> Unit, onDrawn: () -> Unit,
     modifier: Modifier = Modifier,
+    onMagic: (Double, Double) -> Unit = { _, _ -> },
+    sunAzDeg: Float? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val partsU by rememberUpdatedState(parts)
@@ -124,6 +133,9 @@ fun SiteEditor(
     val onPartsU by rememberUpdatedState(onParts)
     val onObsU by rememberUpdatedState(onObstacles)
     val onDrawnU by rememberUpdatedState(onDrawn)
+    val onMagicU by rememberUpdatedState(onMagic)
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    var snapAt by remember { mutableStateOf<Pair<Double, Double>?>(null) }
 
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -148,8 +160,9 @@ fun SiteEditor(
     val grid = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 
+    Box(modifier) {
     Canvas(
-        modifier.onSizeChanged { boxSize = it }.clipToBounds().background(bg).pointerInput(Unit) {
+        Modifier.fillMaxSize().onSizeChanged { boxSize = it }.clipToBounds().background(bg).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val slop = viewConfiguration.touchSlop
@@ -166,6 +179,32 @@ fun SiteEditor(
                     if (s.obstacle) onObsU(obsU.mapIndexed { i, o ->
                         if (i != s.index) o else o.copy(x = r.x, y = r.y, w = r.w, d = if (o.shape == "round") r.w else r.d)
                     }) else onPartsU(partsU.mapIndexed { i, p -> if (i != s.index) p else p.copy(x = r.x, y = r.y, w = r.w, d = r.d, rot = r.rot) })
+                }
+                fun others(skip: Sel?): List<Pair<Double, Double>> {
+                    val out = ArrayList<Pair<Double, Double>>()
+                    partsU.forEachIndexed { i, p -> if (skip != Sel(false, i)) out += corners(p.rect()) }
+                    obsU.forEachIndexed { i, o -> if (skip != Sel(true, i)) out += corners(o.rect()) }
+                    return out
+                }
+                /** a point snaps to a neighbouring corner when close, otherwise to the 0.1 m grid */
+                fun snapTo(wx: Double, wy: Double, skip: Sel?): Pair<Double, Double> {
+                    val thr = 12.dp.toPx() / x0.s
+                    var best: Pair<Double, Double>? = null; var bd = thr
+                    for (k in others(skip)) { val d = hypot(k.first - wx, k.second - wy); if (d < bd) { bd = d; best = k } }
+                    snapAt = best
+                    return best ?: (snap(wx) to snap(wy))
+                }
+                /** a moved box slides onto a neighbouring corner when one of its corners comes close */
+                fun snapMove(r: WRect, skip: Sel?): WRect {
+                    val thr = 12.dp.toPx() / x0.s
+                    val cand = others(skip)
+                    var bd = thr; var dx = 0.0; var dy = 0.0; var hit: Pair<Double, Double>? = null
+                    for (c in corners(r)) for (k in cand) {
+                        val d = hypot(k.first - c.first, k.second - c.second)
+                        if (d < bd) { bd = d; dx = k.first - c.first; dy = k.second - c.second; hit = k }
+                    }
+                    snapAt = hit
+                    return if (hit != null) WRect(r.x + dx, r.y + dy, r.w, r.d, r.rot) else r
                 }
                 fun hitBody(px: Offset): Sel? {
                     val x = x0.wx(px.x); val y = x0.wy(px.y)
@@ -228,7 +267,7 @@ fun SiteEditor(
                         else {
                             val hit = if (toolU == Tool.Move) hitBody(start) else null
                             if (hit != null) { kind = 2; target = hit; origin = rectOf(hit); onSelU(hit) }
-                            else if (toolU != Tool.Move) kind = 3
+                            else if (toolU != Tool.Move && toolU != Tool.MagicRoof && toolU != Tool.MagicObject) kind = 3
                             else kind = 4
                         }
                     }
@@ -238,7 +277,7 @@ fun SiteEditor(
                             1 -> {
                                 val s = target!!; val o = origin!!
                                 val opp = corners(o)[(cornerIdx + 2) % 4]
-                                var nx = snap(cx); var ny = snap(cy)
+                                val sn = snapTo(cx, cy, s); var nx = sn.first; var ny = sn.second
                                 val ec = cos(Math.toRadians(o.rot)); val es = sin(Math.toRadians(o.rot))
                                 var w = abs((nx - opp.first) * ec + (ny - opp.second) * es)
                                 var d = abs(-(nx - opp.first) * es + (ny - opp.second) * ec)
@@ -253,11 +292,13 @@ fun SiteEditor(
                             }
                             2 -> {
                                 val s = target!!; val o = origin!!
-                                applyRect(s, WRect(snap(o.x + (cx - startW.first)), snap(o.y + (cy - startW.second)), o.w, o.d, o.rot))
+                                val moved0 = WRect(snap(o.x + (cx - startW.first)), snap(o.y + (cy - startW.second)), o.w, o.d, o.rot)
+                                applyRect(s, snapMove(moved0, s))
                             }
                             3 -> {
-                                val a = snap(startW.first); val b = snap(startW.second)
-                                draft = WRect(min(a, snap(cx)), min(b, snap(cy)), abs(snap(cx) - a), abs(snap(cy) - b))
+                                val s0 = snapTo(startW.first, startW.second, null); val a = s0.first; val b = s0.second
+                                val e0 = snapTo(cx, cy, null)
+                                draft = WRect(min(a, e0.first), min(b, e0.second), abs(e0.first - a), abs(e0.second - b))
                             }
                             4 -> { pan += c.position - lastPan; lastPan = c.position }
                             5 -> {
@@ -272,10 +313,15 @@ fun SiteEditor(
                             }
                         }
                     }
+                    if (moved && (kind == 1 || kind == 3 || kind == 5)) finger = c.position
                     if (c.positionChanged()) c.consume()
                 }
+                finger = null; snapAt = null
 
-                if (!moved && !multi) onSelU(hitBody(start))
+                if (!moved && !multi) {
+                    if (toolU == Tool.MagicRoof || toolU == Tool.MagicObject) onMagicU(startW.first, startW.second)
+                    else onSelU(hitBody(start))
+                }
                 val d = draft
                 if (d != null) {
                     val lim = if (toolU == Tool.DrawRoof) 1.0 else 0.5
@@ -389,12 +435,38 @@ fun SiteEditor(
             drawText(measurer, "%.1f × %.1f m".format(d.w, d.d), tl + Offset(8f, 6f), label)
         }
 
-        drawText(measurer, "N ↑", Offset(size.width - 44.dp.toPx(), 8f), label)
+        snapAt?.let { (sx, sy) ->
+            val o = Offset(x.px(sx), x.py(sy))
+            drawCircle(Palette.Good, 14.dp.toPx() * 0.7f, o, style = Stroke(3f)); drawCircle(Palette.Good, 4.dp.toPx(), o)
+        }
+        // a loupe while a corner is dragged or a box drawn, so the edge can be placed on the picture exactly
+        val f = finger
+        if (f != null && map != null) {
+            val lr = 46.dp.toPx(); val pad = 14.dp.toPx()
+            val lc = Offset(if (f.x > size.width / 2) lr + pad else size.width - lr - pad, lr + pad)
+            val v = map.view
+            val dstW = (v.widthM * x.s).toInt().coerceAtLeast(1); val dstH = (v.heightM * x.s).toInt().coerceAtLeast(1)
+            val circle = Path().apply { addOval(androidx.compose.ui.geometry.Rect(lc, lr)) }
+            clipPath(circle) {
+                drawRect(Color.Black, lc - Offset(lr, lr), Size(2 * lr, 2 * lr))
+                withTransform({ scale(3f, 3f, lc); translate(lc.x - f.x, lc.y - f.y) }) {
+                    drawImage(
+                        map.image, IntOffset.Zero, IntSize(v.widthPx, v.heightPx),
+                        IntOffset(x.px(v.leftM).toInt(), x.py(v.topM).toInt()), IntSize(dstW, dstH), filterQuality = FilterQuality.Medium,
+                    )
+                }
+            }
+            drawCircle(Color.White, lr, lc, style = Stroke(4f))
+            drawLine(Palette.Sun, lc - Offset(lr * 0.4f, 0f), lc + Offset(lr * 0.4f, 0f), 2f)
+            drawLine(Palette.Sun, lc - Offset(0f, lr * 0.4f), lc + Offset(0f, lr * 0.4f), 2f)
+        }
         val barM = listOf(1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0).firstOrNull { it * x.s >= 60.dp.toPx() } ?: 100.0
         val bx = 18.dp.toPx(); val by = size.height - 18.dp.toPx()
         drawLine(if (onMap) Color.White else labelColor, Offset(bx, by), Offset(bx + (barM * x.s).toFloat(), by), 5f)
         drawText(measurer, "${barM.toInt()} m", Offset(bx, by - 20.dp.toPx()), label)
         if (onMap && attribution != null) drawText(measurer, attribution, Offset(size.width - 96.dp.toPx(), size.height - 22.dp.toPx()), label)
+    }
+    com.solarframe.app.ui.RoboCompass(Modifier.align(Alignment.TopEnd).padding(8.dp), 0f, sunAzDeg)
     }
 }
 
