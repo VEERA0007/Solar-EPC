@@ -188,7 +188,7 @@ fun SiteEditor(
                 }
                 /** a point snaps to a neighbouring corner when close, otherwise to the 0.1 m grid */
                 fun snapTo(wx: Double, wy: Double, skip: Sel?): Pair<Double, Double> {
-                    val thr = 12.dp.toPx() / x0.s
+                    val thr = (12.dp.toPx() / x0.s).toDouble()
                     var best: Pair<Double, Double>? = null; var bd = thr
                     for (k in others(skip)) { val d = hypot(k.first - wx, k.second - wy); if (d < bd) { bd = d; best = k } }
                     snapAt = best
@@ -196,7 +196,7 @@ fun SiteEditor(
                 }
                 /** a moved box slides onto a neighbouring corner when one of its corners comes close */
                 fun snapMove(r: WRect, skip: Sel?): WRect {
-                    val thr = 12.dp.toPx() / x0.s
+                    val thr = (12.dp.toPx() / x0.s).toDouble()
                     val cand = others(skip)
                     var bd = thr; var dx = 0.0; var dy = 0.0; var hit: Pair<Double, Double>? = null
                     for (c in corners(r)) for (k in cand) {
