@@ -13,8 +13,9 @@ android {
         applicationId = "com.solarframe.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.0.$build"
         // Python (with numpy) ships inside the app for these phone and emulator architectures.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

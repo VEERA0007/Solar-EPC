@@ -35,7 +35,7 @@ jobs:
 
       - name: Build the app
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug -PbuildNumber=${{ github.run_number }} --no-daemon --stacktrace
 
       - name: Publish the APK
         env:
@@ -45,5 +45,5 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest SolarFrame.apk \
             --title "SolarFrame (latest build)" \
-            --notes "Download SolarFrame.apk on your phone and open it to install. Built from commit ${GITHUB_SHA::7}." \
+            --notes "SolarFrame build ${{ github.run_number }}. Download SolarFrame.apk on your phone and open it to install. Built from commit ${GITHUB_SHA::7}." \
             --latest

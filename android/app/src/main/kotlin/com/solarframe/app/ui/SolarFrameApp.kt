@@ -123,6 +123,7 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
         }
       }
     }
+    UpdateHost()
     if (showSettings) SettingsDialog(vm, onDismiss = { showSettings = false })
 }
 
