@@ -6,7 +6,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import com.solarframe.app.data.ALL_CHECK_IDS
+import com.solarframe.app.data.MapView
+import com.solarframe.app.data.ShareFile
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.solarframe.app.data.ApiException
@@ -82,6 +93,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var videoProblem: String? by mutableStateOf(null)
         private set
 
+    // ---- the site drawing the user uploads (a plan, a sketch) and its scale
+    var drawing: SiteMapState? by mutableStateOf(null)
+        private set
+    var drawingDraft: ImageBitmap? by mutableStateOf(null)
+        private set
+    private var draftBmp: Bitmap? = null
+    var drawingProblem: String? by mutableStateOf(null)
+        private set
+    /** 0 = satellite picture behind the roof editor, 1 = the uploaded drawing. */
+    var backdrop by mutableIntStateOf(0)
+    val backdropMap: SiteMapState?
+        get() = if (backdrop == 1) (drawing ?: map) else (map ?: drawing)
+
+    // ---- exports and sign-off
+    var exporting: String? by mutableStateOf(null)
+        private set
+    var exportProblem: String? by mutableStateOf(null)
+        private set
+    var checks: Set<String> by mutableStateOf(store.loadChecks())
+        private set
+    var completedAt: String? by mutableStateOf(store.loadCompletedAt())
+        private set
+
     private var designJob: Job? = null
     private var shadingJob: Job? = null
 
@@ -90,6 +124,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (m, f) = withContext(Dispatchers.IO) { files.loadMap() to files.loadFrames() }
             map = m; frames = f
+            val d = withContext(Dispatchers.IO) { files.loadDrawing(project.lat, project.lon) }
+            drawing = d
+            if (d != null) backdrop = 1
         }
     }
 
@@ -103,6 +140,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newProject() {
         files.clearMap(); map = null; accuracyM = null; siteProblem = null
+        files.clearDrawing(); drawing = null; backdrop = 0
+        checks = emptySet(); completedAt = null; store.saveChecks(checks); store.saveCompletedAt(null)
         designJob?.cancel(); shadingJob?.cancel()
         project = Project()
         store.saveProject(project)
@@ -112,6 +151,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reportSiteProblem(msg: String?) { siteProblem = msg }
+
+    /** The user chose a drawing picture: show it so the scale can be set before it is used. */
+    fun pickDrawing(uri: Uri) {
+        drawingProblem = null
+        viewModelScope.launch {
+            try {
+                val b = SiteTools.readImage(getApplication(), uri)
+                draftBmp = b; drawingDraft = b.asImageBitmap()
+            } catch (e: SiteException) {
+                drawingProblem = e.message
+            } catch (e: Exception) {
+                drawingProblem = "Could not open that picture."
+            }
+        }
+    }
+
+    fun recalibrateDrawing() {
+        val d = drawing ?: return
+        draftBmp = d.image.asAndroidBitmap(); drawingDraft = d.image
+    }
+
+    fun cancelDrawing() { draftBmp = null; drawingDraft = null }
+
+    /** The user told us how long a line on the drawing really is: store the picture with that scale. */
+    fun calibrateDrawing(metresPerPixel: Double) {
+        val b = draftBmp ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { files.saveDrawing(b, metresPerPixel) }
+            drawing = SiteMapState(b.asImageBitmap(), MapView(0, project.lat, project.lon, b.width, b.height, b.width / 2.0, b.height / 2.0, metresPerPixel))
+            backdrop = 1
+            draftBmp = null; drawingDraft = null
+        }
+    }
+
+    fun removeDrawing() {
+        files.clearDrawing(); drawing = null; backdrop = 0
+    }
+
+    /** Gets an export from the engine and opens the share sheet with it as a real file (.dxf, .dae, .csv). */
+    fun exportFile(context: Context, path: String, fileName: String, mime: String, title: String) {
+        if (exporting != null) return
+        exporting = title; exportProblem = null
+        viewModelScope.launch {
+            try {
+                val text = api.export(path)
+                val uri = withContext(Dispatchers.IO) { ShareFile.write(context, fileName, text) }
+                ShareFile.share(context, uri, mime, title)
+            } catch (e: ApiException) {
+                exportProblem = e.message ?: "Export failed."
+            } catch (e: Exception) {
+                exportProblem = "Could not share the file."
+            } finally {
+                exporting = null
+            }
+        }
+    }
+
+    fun toggleCheck(id: String) {
+        checks = if (id in checks) checks - id else checks + id
+        store.saveChecks(checks)
+        if (completedAt != null && !checks.containsAll(ALL_CHECK_IDS)) { completedAt = null; store.saveCompletedAt(null) }
+    }
+
+    fun markSurveyComplete() {
+        if (!checks.containsAll(ALL_CHECK_IDS)) return
+        completedAt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US).format(Date())
+        store.saveCompletedAt(completedAt)
+    }
 
     /** Reads the phone's real-time position (the location permission must already be granted), then fetches the map. */
     fun useLiveLocation(zoom: Int = 19) {

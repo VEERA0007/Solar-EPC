@@ -77,6 +77,7 @@ fun ShadingScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     item { Stagger(1) { SoftCard { CardTitle("Needs a little more"); r.missing.ifEmpty { listOf("The study could not run.") }.forEach { Banner(it, Kind.Warn) } } } }
                 } else {
                     item { Stagger(1) { GaugeCard(r) } }
+                    item { Stagger(2) { PvsystCard(r, vm) } }
                     item { Stagger(2) { MonthsCard(r) } }
                     item { Stagger(3) { HeatmapCard(r) } }
                     item {
@@ -163,9 +164,36 @@ private fun HeatmapCard(r: ShadingResult) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${hours.firstOrNull() ?: 7}:00", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${(hours.firstOrNull() ?: 7.0).toInt()}:00", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Jan at the top, Dec at the bottom", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("${hours.lastOrNull() ?: 17}:00", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${(hours.lastOrNull() ?: 17.0).toInt()}:00", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PvsystCard(r: ShadingResult, vm: AppViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val id = (vm.design as? Load.Done)?.value?.designId
+    val safe = com.solarframe.app.data.ShareFile.safeName(vm.project.name)
+    SoftCard {
+        CardTitle("Loss breakdown, PVsyst style", "The same chain PVsyst follows: beam shading, then the bypass-diode effect, then the sky light that is blocked.")
+        fun row(label: String, v: Double) = UtilBar(label, (v / 10.0).coerceIn(0.0, 1.0), detail = String.format(Locale.US, "%.2f %%", v))
+        row("Beam shading (linear)", r.totalLossPct)
+        row("With bypass diodes (electrical)", r.electricalLossPct)
+        row("Diffuse sky light blocked", r.diffuseLossPct)
+        row("Total, beam + diffuse", r.totalWithDiffusePct)
+        row("Total, electrical + diffuse", r.electricalWithDiffusePct)
+        Text(
+            "Method: ${r.gridPerModule}×${r.gridPerModule} points per module, ${(r.stepHours * 60).toInt()}-minute steps, diffuse share ${(r.diffuseFraction * 100).toInt()} %, 3 bypass sub-strings per module.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (id != null) {
+            Text("Give PVsyst the 3D scene and the shading factor table to compare against its own result.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            com.solarframe.app.ui.SoftButton("PVsyst 3D scene (.dae)", { vm.exportFile(ctx, "/v1/designs/$id/scene.dae", "${safe}_PVsyst_scene.dae", "model/vnd.collada+xml", "PVsyst scene") }, enabled = vm.exporting == null)
+            com.solarframe.app.ui.SoftButton("Shading factor table (.csv)", { vm.exportFile(ctx, "/v1/designs/$id/shading-factors.csv", "${safe}_shading_factors.csv", "text/csv", "Shading table") }, enabled = vm.exporting == null)
+            com.solarframe.app.ui.SoftButton("Hourly shading (.csv)", { vm.exportFile(ctx, "/v1/designs/$id/shading-hourly.csv", "${safe}_shading_hourly.csv", "text/csv", "Hourly shading") }, enabled = vm.exporting == null)
+            vm.exportProblem?.let { Banner(it, Kind.Bad) }
         }
     }
 }

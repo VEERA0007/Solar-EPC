@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -87,6 +90,7 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
         if (ok) vm.useLiveLocation()
         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
+    val drawingPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) vm.pickDrawing(uri) }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) vm.importVideo(uri) }
 
     LazyColumn(
@@ -137,7 +141,31 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
         item {
             Stagger(3) {
                 SoftCard {
-                    CardTitle("3  360° video (optional)", "Pick the video you recorded on the roof. SolarFrame takes pictures from it so you can look around while you draw: tanks, parapets, the lift room.")
+                    CardTitle("3  Site drawing (optional)", "Upload the measured drawing or sketch of this site. Tell SolarFrame one real length on it and the roof is traced to scale.")
+                    val d = vm.drawing
+                    if (d != null) {
+                        Image(
+                            d.image, "Site drawing", contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(18.dp)).background(Color.White),
+                        )
+                        Text("Scale: 1 pixel = %.3f m, picture covers about %.0f m across.".format(d.view.mpp, d.view.widthM), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SoftButton("Set scale again", onClick = { vm.recalibrateDrawing() }, modifier = Modifier.weight(1f))
+                            SoftButton("Remove", onClick = { vm.removeDrawing() }, modifier = Modifier.weight(1f))
+                        }
+                        PrimaryButton("Trace the roof on the drawing", onClick = { vm.backdrop = 1; onRoof() }, icon = Icons.Rounded.GridView)
+                    } else {
+                        SoftButton("Choose a drawing picture", onClick = { drawingPicker.launch("image/*") }, icon = Icons.Rounded.Image)
+                    }
+                    vm.drawingProblem?.let { Banner(it, Kind.Bad) }
+                }
+            }
+        }
+
+        item {
+            Stagger(4) {
+                SoftCard {
+                    CardTitle("4  360° video (optional)", "Pick the video you recorded on the roof. SolarFrame takes pictures from it so you can look around while you draw: tanks, parapets, the lift room.")
                     SoftButton(
                         if (vm.videoBusy) "Reading the video…" else if (vm.frames.isEmpty()) "Choose a 360° video" else "Choose another video",
                         onClick = { videoPicker.launch("video/*") }, icon = Icons.Rounded.Videocam, enabled = !vm.videoBusy,
@@ -161,6 +189,59 @@ fun SiteScreen(vm: AppViewModel, onRoof: () -> Unit, modifier: Modifier = Modifi
     }
 
     viewing?.let { LookDialog(it) { viewing = null } }
+    vm.drawingDraft?.let { CalibrateDialog(it, onCancel = { vm.cancelDrawing() }, onDone = { mpp -> vm.calibrateDrawing(mpp) }) }
+}
+
+/** Tap two points whose real distance is known; the distance in metres gives the drawing's scale. */
+@Composable
+private fun CalibrateDialog(image: ImageBitmap, onCancel: () -> Unit, onDone: (Double) -> Unit) {
+    var a by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var b by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var metres by remember { mutableStateOf(10.0) }
+    var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // the picture is fitted inside the box; fractions (0..1) of the picture are stored
+    val scale = if (box.width > 0) minOf(box.width.toFloat() / image.width, box.height.toFloat() / image.height) else 1f
+    val ox = (box.width - image.width * scale) / 2f
+    val oy = (box.height - image.height * scale) / 2f
+    val pxDist = if (a != null && b != null) kotlin.math.hypot((a!!.x - b!!.x) * image.width.toDouble(), (a!!.y - b!!.y) * image.height.toDouble()) else 0.0
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Set the scale", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                Text("Tap the two ends of a length you know on the drawing (a wall, a dimension line), then type how long it really is.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                        .onSizeChanged { box = it }
+                        .pointerInput(box, image) {
+                            detectTapGestures { t ->
+                                val f = androidx.compose.ui.geometry.Offset(
+                                    ((t.x - ox) / (image.width * scale)).coerceIn(0f, 1f), ((t.y - oy) / (image.height * scale)).coerceIn(0f, 1f),
+                                )
+                                if (a == null || b != null) { a = f; b = null } else b = f
+                            }
+                        },
+                ) {
+                    Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        fun px(f: androidx.compose.ui.geometry.Offset) = androidx.compose.ui.geometry.Offset(ox + f.x * image.width * scale, oy + f.y * image.height * scale)
+                        val red = Color(0xFFF43F5E)
+                        a?.let { drawCircle(red, 9f, px(it)) }
+                        b?.let { drawCircle(red, 9f, px(it)) }
+                        if (a != null && b != null) drawLine(red, px(a!!), px(b!!), 4f)
+                    }
+                }
+                NumberField("Real length of that line", metres, { v -> metres = v }, Modifier.fillMaxWidth(), "m")
+                Text(
+                    if (pxDist > 0) "The line is %.0f pixels long.".format(pxDist) else "Tap the first point, then the second.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SoftButton("Cancel", onClick = onCancel, modifier = Modifier.weight(1f))
+                    PrimaryButton("Use this scale", onClick = { onDone(metres / pxDist) }, enabled = pxDist > 5 && metres > 0, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 /** Full-screen viewer: a 360° (2:1) frame can be looked around by dragging; any other frame is shown flat. */

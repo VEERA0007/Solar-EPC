@@ -57,6 +57,7 @@ import com.solarframe.app.ui.screens.BomScreen
 import com.solarframe.app.ui.screens.DesignScreen
 import com.solarframe.app.ui.screens.ProjectScreen
 import com.solarframe.app.ui.screens.RoofScreen
+import com.solarframe.app.ui.screens.FinishScreen
 import com.solarframe.app.ui.screens.SettingsDialog
 import com.solarframe.app.ui.screens.SiteScreen
 import com.solarframe.app.ui.screens.View3DScreen
@@ -64,14 +65,15 @@ import com.solarframe.app.ui.screens.WelcomeScreen
 import com.solarframe.app.ui.screens.ShadingScreen
 import com.solarframe.app.ui.theme.Palette
 
-private enum class Tab(val label: String, val icon: ImageVector) {
+private enum class Tab(val label: String, val icon: ImageVector, val inBar: Boolean = true) {
     Site("Site", Icons.Rounded.MyLocation),
     Roof("Roof", Icons.Rounded.GridView),
     View3D("3D", Icons.Rounded.ViewInAr),
     Setup("Setup", Icons.Rounded.Folder),
     Design("Design", Icons.Rounded.Engineering),
     Shading("Shade", Icons.Rounded.WbSunny),
-    Bom("BOM", Icons.Rounded.Inventory2),
+    Finish("Finish", Icons.Rounded.Inventory2),
+    Bom("BOM", Icons.Rounded.Inventory2, false),
 }
 
 @Composable
@@ -112,6 +114,7 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
                         Tab.Roof -> RoofScreen(vm, onDesign = { tab = Tab.Design.ordinal })
                         Tab.Design -> DesignScreen(vm)
                         Tab.Shading -> ShadingScreen(vm)
+                        Tab.Finish -> FinishScreen(vm, onBom = { tab = Tab.Bom.ordinal }, onDesign = { tab = Tab.Design.ordinal })
                         Tab.Bom -> BomScreen(vm, onDesign = { tab = Tab.Design.ordinal })
                     }
                 }
@@ -168,7 +171,8 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Tab.entries.forEachIndexed { i, t ->
-                val on = i == selected
+                if (!t.inBar) return@forEachIndexed
+                val on = i == selected || (t == Tab.Finish && selected == Tab.Bom.ordinal)
                 val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent, tween(300), label = "tab-bg")
                 val fg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(300), label = "tab-fg")
                 val lift by animateDpAsState(if (on) (-2).dp else 0.dp, tween(300), label = "tab-lift")

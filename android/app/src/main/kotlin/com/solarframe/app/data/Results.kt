@@ -5,7 +5,15 @@ import kotlinx.serialization.json.JsonObject
 
 data class Pt(val x: Double, val y: Double)
 
-data class TableGeo(val name: String, val modules: Int, val cells: List<List<Pt>>)
+/** [cellZ] holds, per module, the height of its back edge and of its front edge above the lowest roof, metres. */
+data class TableGeo(val name: String, val modules: Int, val cells: List<List<Pt>>, val cellZ: List<Pair<Double, Double>> = emptyList())
+
+/** One steel member in sheet coordinates. role: 0 column, 1 rafter, 2 purlin, 3 brace or tie. */
+class Member(val role: Int, val x1: Float, val y1: Float, val z1: Float, val x2: Float, val y2: Float, val z2: Float)
+
+class SteelRow(val name: String, val section: String, val pieces: Int, val lengthM: Double, val kg: Double)
+
+class StructureGeo(val members: List<Member>, val rows: List<SteelRow>, val totalKg: Double, val warnings: List<String>)
 
 data class ObstacleGeo(val name: String, val poly: List<Pt>)
 
@@ -55,16 +63,25 @@ data class DesignResult(
     val obstacles: List<ObstacleGeo>,
     val bom: Bom?,
     val surveyWarnings: List<String>,
+    val structure: StructureGeo? = null,
 ) {
     val passed: Boolean get() = state == "pass"
     val usable: Boolean get() = state == "pass" || state == "fail"
 }
 
-data class MonthLoss(val name: String, val lossPct: Double, val monthLossPct: List<Double>)
+data class MonthLoss(val name: String, val lossPct: Double, val monthLossPct: List<Double>, val electricalLossPct: Double = 0.0)
 
+/**
+ * Near-shading result. [totalLossPct] is the plain beam loss (shaded share of the sunlight); [electricalLossPct] adds the
+ * bypass-diode effect (module strings); [diffuseLossPct] is the sky light the obstacles and rows block. The two "with
+ * diffuse" figures blend beam and diffuse by [diffuseFraction].
+ */
 data class ShadingResult(
     val state: String, val missing: List<String>, val modules: Int, val totalLossPct: Double,
-    val tables: List<MonthLoss>, val heatmap: List<List<Double>>, val hours: List<Int>,
+    val tables: List<MonthLoss>, val heatmap: List<List<Double>>, val hours: List<Double>,
+    val electricalLossPct: Double = 0.0, val diffuseLossPct: Double = 0.0, val diffuseFraction: Double = 0.25,
+    val totalWithDiffusePct: Double = 0.0, val electricalWithDiffusePct: Double = 0.0,
+    val stepHours: Double = 1.0, val gridPerModule: Int = 4,
 )
 
 data class SiteEstimate(val basicWindSpeed: Double, val note: String, val suggestedTiltDeg: Double)
@@ -135,7 +152,8 @@ fun parseDesign(root: JsonObject): DesignResult {
         wind = wind,
         tables = sv.field("tables").list().mapNotNull { e ->
             val o = e.obj() ?: return@mapNotNull null
-            TableGeo(o.field("name").str(), o.field("modules").int(), o.field("cells").list().map { pts(it) })
+            TableGeo(o.field("name").str(), o.field("modules").int(), o.field("cells").list().map { pts(it) },
+                o.field("cellZ").list().map { z -> val a = z.list(); a.getOrNull(0).dbl() to a.getOrNull(1).dbl() })
         },
         obstacles = sv.field("obstacles").list().mapNotNull { e ->
             val o = e.obj() ?: return@mapNotNull null
@@ -147,7 +165,25 @@ fun parseDesign(root: JsonObject): DesignResult {
                     listOfNotNull(r.field("walk").obj()?.let(::bomTable)))
         },
         surveyWarnings = sv.field("warnings").strings(),
+        structure = parseStructure(root.field("structure").obj()),
     )
+}
+
+private fun parseStructure(o: JsonObject?): StructureGeo? {
+    if (o == null) return null
+    val members = ArrayList<Member>()
+    o.field("tables").list().forEach { t ->
+        t.obj().field("members").list().forEach { m ->
+            val a = m.list()
+            if (a.size >= 7) members += Member(a[0].int(), a[1].dbl().toFloat(), a[2].dbl().toFloat(), a[3].dbl().toFloat(), a[4].dbl().toFloat(), a[5].dbl().toFloat(), a[6].dbl().toFloat())
+        }
+    }
+    val sch = o.field("schedule").obj()
+    val rows = sch.field("rows").list().mapNotNull { r ->
+        val x = r.obj() ?: return@mapNotNull null
+        SteelRow(x.field("name").str(), x.field("section").str(), x.field("pieces").int(), x.field("lengthM").dbl(), x.field("kg").dbl())
+    }
+    return StructureGeo(members, rows, sch.field("totalKg").dbl(), o.field("warnings").strings())
 }
 
 fun parseShading(root: JsonObject): ShadingResult = ShadingResult(
@@ -157,10 +193,17 @@ fun parseShading(root: JsonObject): ShadingResult = ShadingResult(
     totalLossPct = root.field("totalLossPct").dbl(),
     tables = root.field("tables").list().mapNotNull { e ->
         val o = e.obj() ?: return@mapNotNull null
-        MonthLoss(o.field("name").str(), o.field("lossPct").dbl(), o.field("monthLossPct").list().map { it.dbl() })
+        MonthLoss(o.field("name").str(), o.field("lossPct").dbl(), o.field("monthLossPct").list().map { it.dbl() }, o.field("electricalLossPct").dbl())
     },
     heatmap = root.field("heatmap").list().map { row -> row.list().map { it.dbl() } },
-    hours = root.field("heatmapHours").list().map { it.int() },
+    hours = root.field("heatmapHours").list().map { it.dbl() },
+    electricalLossPct = root.field("electricalLossPct").dbl(),
+    diffuseLossPct = root.field("diffuseLossPct").dbl(),
+    diffuseFraction = root.field("diffuseFraction").dbl(0.25),
+    totalWithDiffusePct = root.field("totalWithDiffusePct").dbl(),
+    electricalWithDiffusePct = root.field("electricalWithDiffusePct").dbl(),
+    stepHours = root.field("settings").obj().field("stepHours").dbl(1.0),
+    gridPerModule = root.field("settings").obj().field("gridPerModule").int(4),
 )
 
 fun parseSite(root: JsonObject): SiteEstimate {

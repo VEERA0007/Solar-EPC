@@ -96,14 +96,16 @@ fun RoofScreen(vm: AppViewModel, onDesign: () -> Unit, modifier: Modifier = Modi
             Stagger(1) {
                 SoftCard {
                     SiteEditor(
-                        p.parts, p.obstacles, result, vm.map, tool, sel, { sel = it },
+                        p.parts, p.obstacles, result, vm.backdropMap,
+                        if (vm.backdropMap != null && vm.backdrop == 0) "Imagery © Esri" else null, tool, sel, { sel = it },
                         { v -> vm.edit { pr -> pr.copy(parts = v) } }, { v -> vm.edit { pr -> pr.copy(obstacles = v) } },
                         { tool = Tool.Move },
                         Modifier.fillMaxWidth().aspectRatio(0.9f).clip(RoundedCornerShape(18.dp)),
                     )
-                    ChipRow(listOf("Select / move", "Draw roof area", "Draw obstacle"), tool.ordinal) { tool = Tool.entries[it] }
+                    if (vm.map != null && vm.drawing != null) Segmented(listOf("Satellite", "My drawing"), vm.backdrop, { vm.backdrop = it })
+                    ChipRow(listOf("Select / move", "Draw roof area", "Draw obstacle", "Draw walkway"), tool.ordinal) { tool = Tool.entries[it] }
                     if (tool != Tool.Move) Text(
-                        "Drag on the picture to draw a box (at least 1 m).",
+                        if (tool == Tool.DrawWalkway) "Drag along the path where people will walk (at least 0.5 m wide). Modules keep off it." else "Drag on the picture to draw a box (at least 1 m).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                     )
                     SelectedPanel(
@@ -116,7 +118,7 @@ fun RoofScreen(vm: AppViewModel, onDesign: () -> Unit, modifier: Modifier = Modi
                         },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Legend(Palette.Sun, "Roof area"); Legend(Palette.Sky, "Modules"); Legend(Palette.Bad, "Obstacle")
+                        Legend(Palette.Sun, "Roof area"); Legend(Palette.Sky, "Modules"); Legend(Palette.Bad, "Obstacle"); Legend(Palette.Good, "Walkway")
                     }
                     if (vm.designIsStale) Banner("The roof or settings changed since the last design. Run the design again to refresh the modules.", Kind.Warn)
                     Text(
@@ -237,6 +239,7 @@ internal fun PartDialog(initial: Part, onDismiss: () -> Unit, onSave: (Part) -> 
                     NumberField("Left (x)", d.x, { v -> d = d.copy(x = v) }, Modifier.weight(1f), "m")
                     NumberField("Bottom (y)", d.y, { v -> d = d.copy(y = v) }, Modifier.weight(1f), "m")
                 }
+                if (d.kind != "flush") NumberField("Rotation (anticlockwise)", d.rot, { v -> d = d.copy(rot = v) }, suffix = "°")
                 NumberField("Height above lowest roof", d.level, { v -> d = d.copy(level = v) }, suffix = "m")
                 Segmented(listOf("Tilted tables", "Flush on roof"), if (d.kind == "flush") 1 else 0, { i -> d = d.copy(kind = if (i == 1) "flush" else "table") })
                 if (d.kind == "flush") NumberField("Roof slope", d.slope, { v -> d = d.copy(slope = v) }, suffix = "°")

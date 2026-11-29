@@ -30,6 +30,19 @@ class Store(context: Context) {
         prefs.edit().putBoolean("useServer", on).apply()
     }
 
+    /** Ticked survey / inspection steps and the day the survey was signed off. */
+    fun loadChecks(): Set<String> = prefs.getStringSet("checks", emptySet())?.toSet() ?: emptySet()
+
+    fun saveChecks(c: Set<String>) {
+        prefs.edit().putStringSet("checks", c.toSet()).apply()
+    }
+
+    fun loadCompletedAt(): String? = prefs.getString("completedAt", null)
+
+    fun saveCompletedAt(v: String?) {
+        prefs.edit().putString("completedAt", v).apply()
+    }
+
     companion object {
         /** 10.0.2.2 is the host computer as seen from the Android emulator. On a real phone, use the computer's address. */
         const val DEFAULT_SERVER = "http://10.0.2.2:8080"

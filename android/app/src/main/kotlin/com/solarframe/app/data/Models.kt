@@ -17,10 +17,19 @@ data class Part(
     val level: Double = 0.0,           // height of this roof above the lowest roof, metres
     val dir: String = "down",          // flush parts: the direction the roof slopes down
     val slope: Double = 12.0,          // flush parts: roof slope, degrees
+    val rot: Double = 0.0,             // table parts: turned counter-clockwise about the centre, degrees
 ) {
     fun toJson(): JsonObject = buildJsonObject {
         put("name", name); put("x", x); put("y", y); put("w", w); put("d", d); put("kind", kind); put("level", level)
-        if (kind == "flush") { put("dir", dir); put("slope", slope) }
+        if (kind == "flush") { put("dir", dir); put("slope", slope) } else if (rot != 0.0) put("rot", rot)
+    }
+
+    /** The four corners (sheet metres), turned by [rot] about the centre. */
+    fun corners(): List<Pair<Double, Double>> {
+        val cx = x + w / 2; val cy = y + d / 2
+        val r = if (kind == "flush") 0.0 else Math.toRadians(rot)
+        val c = Math.cos(r); val s = Math.sin(r)
+        return listOf(-w / 2 to -d / 2, w / 2 to -d / 2, w / 2 to d / 2, -w / 2 to d / 2).map { (a, b) -> (cx + a * c - b * s) to (cy + a * s + b * c) }
     }
 
     companion object {
@@ -28,7 +37,7 @@ data class Part(
             val o = e.obj() ?: return null
             return Part(o.field("name").str("Area"), o.field("x").dbl(), o.field("y").dbl(), o.field("w").dbl(5.0),
                 o.field("d").dbl(5.0), o.field("kind").str("table"), o.field("level").dbl(), o.field("dir").str("down"),
-                o.field("slope").dbl(12.0))
+                o.field("slope").dbl(12.0), o.field("rot").dbl())
         }
     }
 }
@@ -44,6 +53,9 @@ data class Obstacle(
     val h: Double,                     // height, metres
     val base: Double = 0.0,            // height of its base above the lowest roof
 ) {
+    /** A walkway is a keep-out strip: no modules on it, no shadow from it. */
+    val isWalkway: Boolean get() = name.trim().startsWith("Walkway", ignoreCase = true)
+
     fun toJson(): JsonObject = buildJsonObject {
         put("name", name); put("shape", shape); put("x", x); put("y", y); put("w", w)
         put("d", if (shape == "round") w else d); put("h", h); put("base", base)

@@ -67,10 +67,12 @@ import kotlin.math.sin
 private data class Step(val icon: ImageVector, val title: String, val text: String)
 
 private val STEPS = listOf(
-    Step(Icons.Rounded.MyLocation, "Share your location", "One tap and your phone's GPS finds the site."),
-    Step(Icons.Rounded.Public, "See the roof from above", "A satellite picture of the exact spot, ready to trace."),
-    Step(Icons.Rounded.GridView, "Draw and fine-tune the roof", "Drag boxes, pull corners, add tanks and obstacles."),
-    Step(Icons.Rounded.Engineering, "Get the design", "Modules, structure checks, shading and the BOM."),
+    Step(Icons.Rounded.MyLocation, "Go to the site", "Live GPS or typed coordinates, plus your 360° video and measured drawing."),
+    Step(Icons.Rounded.Public, "Measure from the drawing", "Set the scale on your drawing, or trace on the satellite picture."),
+    Step(Icons.Rounded.GridView, "Draw the roof and walkways", "Rotate boxes to fit angled roofs, add tanks, parapets and walkways."),
+    Step(Icons.Rounded.Engineering, "See it in 3D", "Real columns, rafters and purlins with dimensions, and a moving sun."),
+    Step(Icons.Rounded.Engineering, "Shadow analysis", "Hour by hour, with bypass diodes and sky light, PVsyst style."),
+    Step(Icons.Rounded.Public, "Hand over and inspect", "AutoCAD and PVsyst files, the inspection checklist, survey complete."),
 )
 
 @Composable

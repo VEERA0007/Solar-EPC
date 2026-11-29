@@ -50,6 +50,11 @@ def rect_pts(x, y, w, d):
     return [[x, y], [x + w, y], [x + w, y + d], [x, y + d]]
 
 
+def is_walkway(o):
+    """An obstacle drawn as a walkway: a keep-out strip on the floor that never casts a shadow."""
+    return str(o.get("name") or "").strip().lower().startswith("walkway")
+
+
 def part_rect(p):
     """Corners of a roof part. Table parts may be turned by p["rot"] degrees (counter-clockwise, about the part centre),
     so a roof that is not square to the sheet can be drawn as it stands."""
@@ -307,20 +312,24 @@ def calc(inp):
             polyEN = [sheet_to_en(q, inp["top"]) for q in rect]
             poly2 = [en_to_st(q, inp["az"]) for q in polyEN]
             ob2 = []
+            walk = []
             for oi, o in enumerate(obsEN):
                 if blocks_level(obs[oi], lvl):
-                    ob2.append([en_to_st(q, inp["az"]) for q in o])
+                    if is_walkway(obs[oi]):             # a walkway keeps modules off the strip, with no extra clearance
+                        walk.append([en_to_st(q, inp["az"]) for q in o])
+                    else:
+                        ob2.append([en_to_st(q, inp["az"]) for q in o])
             zones = []
             if samples and samples["s"]:
                 for oi, o in enumerate(obs):
                     hr = o["h"] - zPlane
-                    if not hr > 0:
+                    if not hr > 0 or is_walkway(o):
                         continue
                     hz = shadow_hull(obsEN[oi], hr, samples["s"], (o.get("base") or 0) - zPlane)
                     out["zones"].append([en_to_sheet(q, inp["top"]) for q in hz])
                     zones.append([en_to_st(q, inp["az"]) for q in hz])
             m2 = P.fit(poly2, ob2, {"w": wAcross, "d": dPlan, "gap": gapM, "pitch": pitch, "setback": inp["sb"],
-                                    "clear": inp["cl"], "shade": zones})
+                                    "clear": inp["cl"], "shade": zones + walk})
             tabs = group_tables(m2, wAcross, gapM)
             depth = k * dSlope + (k - 1) * gapM
             cosT = math.cos(tilt * RAD)

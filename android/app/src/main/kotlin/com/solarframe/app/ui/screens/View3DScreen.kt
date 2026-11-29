@@ -58,6 +58,8 @@ import com.solarframe.app.ui.SoftCard
 import com.solarframe.app.ui.Stagger
 import com.solarframe.app.ui.bounceClick
 import com.solarframe.app.ui.theme.Palette
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.sp
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -76,6 +78,8 @@ private class Scene(
     /** outlines that throw shadows: each is a list of 3D points whose shadow hull is drawn */
     val casters: List<List<V3>>, val moduleQuads: List<List<V3>>,
     val cx: Double, val cy: Double, val cz: Double, val radius: Double,
+    /** dimension texts anchored in 3D */
+    val labels: List<Pair<V3, String>> = emptyList(),
 )
 
 private val SLAB = Color(0xFFB8C0CC)
@@ -96,10 +100,11 @@ private fun box(x: Double, y: Double, w: Double, d: Double, z0: Double, z1: Doub
     out += Poly3(q, shade(1.05f), Color.Black.copy(alpha = 0.3f))
 }
 
-private fun buildScene(p: Project, r: DesignResult?, showStructure: Boolean): Scene {
+private fun buildScene(p: Project, r: DesignResult?, showStructure: Boolean, showDims: Boolean): Scene {
     val slabs = ArrayList<Poly3>(); val solids = ArrayList<Poly3>(); val segs = ArrayList<Seg3>()
     val casters = ArrayList<List<V3>>(); val modules = ArrayList<List<V3>>()
     val bodyH = max(p.buildingHeightM, 3.0)
+    val labels = ArrayList<Pair<V3, String>>()
 
     p.parts.forEach { pt ->
         val z = pt.level
@@ -114,8 +119,21 @@ private fun buildScene(p: Project, r: DesignResult?, showStructure: Boolean): Sc
         }
     }
 
+    if (showDims) p.parts.forEach { pt ->
+        val z = pt.level
+        labels += V3(pt.x + pt.w / 2, pt.y, z) to "%.2f m".format(pt.w)
+        labels += V3(pt.x, pt.y + pt.d / 2, z) to "%.2f m".format(pt.d)
+    }
+
     p.obstacles.forEach { o ->
         val z0 = o.base
+        if (o.isWalkway) {            // a walkway is a flat green strip: people walk on it, it casts no shadow
+            val z = z0 + 0.03
+            slabs += Poly3(listOf(V3(o.x, o.y, z), V3(o.x + o.w, o.y, z), V3(o.x + o.w, o.y + o.d, z), V3(o.x, o.y + o.d, z)), Palette.Good.copy(alpha = 0.85f), Color(0xFF15803D))
+            if (showDims) labels += V3(o.x + o.w / 2, o.y + o.d / 2, z) to "${o.name} ${"%.1f".format(o.w)}×${"%.1f".format(o.d)} m"
+            return@forEach
+        }
+        if (showDims) labels += V3(o.x + o.w / 2, o.y + o.d / 2, z0 + o.h) to "${o.name} h ${"%.2f".format(o.h)} m"
         if (o.shape == "round") {
             val n = 14; val rad = o.w / 2; val cx = o.x + rad; val cy = o.y + rad
             val ring0 = (0 until n).map { k -> val a = 2 * PI * k / n; V3(cx + rad * cos(a), cy + rad * sin(a), z0) }
@@ -145,12 +163,21 @@ private fun buildScene(p: Project, r: DesignResult?, showStructure: Boolean): Sc
             val minY = all.minOf { it.y }; val maxY = all.maxOf { it.y }
             val minX = all.minOf { it.x }; val maxX = all.maxOf { it.x }
             fun zAt(y: Double) = low + (y - minY) * tan(tilt)
-            t.cells.forEach { c ->
-                val quad = c.map { V3(it.x, it.y, zAt(it.y)) }
+            val real = t.cellZ.size == t.cells.size
+            t.cells.forEachIndexed { ci, c ->
+                val quad = if (real && c.size == 4) {
+                    val (zb, zf) = t.cellZ[ci]
+                    c.mapIndexed { k, q -> V3(q.x, q.y, if (k < 2) zb else zf) }
+                } else c.map { V3(it.x, it.y, zAt(it.y)) }
                 solids += Poly3(quad, MODULE, Color.White.copy(alpha = 0.7f))
                 modules += quad
             }
-            if (showStructure) {
+            if (showDims && real) {
+                val zs = t.cellZ.flatMap { listOf(it.first, it.second) }
+                labels += V3((minX + maxX) / 2, minY, zs.min()) to "low edge %.2f m".format(zs.min())
+                labels += V3((minX + maxX) / 2, maxY, zs.max()) to "high edge %.2f m".format(zs.max())
+            }
+            if (showStructure && r.structure == null) {
                 // schematic frame: a column pair every ~2.4 m, a rafter between them, and a purlin along each rail
                 val bays = max(1, ceil((maxX - minX) / 2.4).toInt())
                 val zTop = zAt(maxY)
@@ -170,13 +197,19 @@ private fun buildScene(p: Project, r: DesignResult?, showStructure: Boolean): Sc
         }
     }
 
+    if (showStructure) r?.structure?.members?.forEach { m ->
+        val col = when (m.role) { 0 -> STEEL; 1 -> Color(0xFFFFC857); 2 -> Color(0xFF6FD0C5); else -> Color(0xFFE8788A) }
+        val w = when (m.role) { 0 -> 5f; 1 -> 3.5f; else -> 2.5f }
+        segs += Seg3(V3(m.x1.toDouble(), m.y1.toDouble(), m.z1.toDouble()), V3(m.x2.toDouble(), m.y2.toDouble(), m.z2.toDouble()), col, w)
+    }
+
     val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
     p.parts.forEach { xs += it.x; xs += it.x + it.w; ys += it.y; ys += it.y + it.d }
     p.obstacles.forEach { xs += it.x; xs += it.x + it.w; ys += it.y; ys += it.y + it.d }
     val x0 = xs.minOrNull() ?: -5.0; val x1 = xs.maxOrNull() ?: 5.0
     val y0 = ys.minOrNull() ?: -5.0; val y1 = ys.maxOrNull() ?: 5.0
     val rad = max(sqrt(((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))) / 2.0, 4.0)
-    return Scene(slabs, solids, segs, casters, modules, (x0 + x1) / 2, (y0 + y1) / 2, 0.8, rad)
+    return Scene(slabs, solids, segs, casters, modules, (x0 + x1) / 2, (y0 + y1) / 2, 0.8, rad, labels)
 }
 
 private class Op(val depth: Double, val draw: DrawScope.() -> Unit)
@@ -187,8 +220,9 @@ fun View3DScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val result: DesignResult? = (vm.design as? Load.Done)?.value?.takeIf { it.usable }
     var showShadows by remember { mutableStateOf(true) }
     var showStructure by remember { mutableStateOf(true) }
-    val scene = remember(p.parts, p.obstacles, p.buildingHeightM, p.parapetM, p.lowEdgeMm, p.tiltDeg, result, showStructure) {
-        buildScene(p, result, showStructure)
+    var showDims by remember { mutableStateOf(false) }
+    val scene = remember(p.parts, p.obstacles, p.buildingHeightM, p.parapetM, p.lowEdgeMm, p.tiltDeg, result, showStructure, showDims) {
+        buildScene(p, result, showStructure, showDims)
     }
 
     var yaw by remember { mutableFloatStateOf(0.55f) }
@@ -244,6 +278,7 @@ fun View3DScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Chip("Shadows", showShadows) { showShadows = !showShadows }
                         Chip("Structure", showStructure) { showStructure = !showStructure }
+                        Chip("Dimensions", showDims) { showDims = !showDims }
                         Icon(
                             Icons.Rounded.Refresh, "Reset the view", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(40.dp).bounceClick { yaw = 0.55f; pitch = 0.62f; dist = (scene.radius * 2.8).toFloat() }.padding(9.dp),
@@ -262,10 +297,13 @@ fun View3DScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     }
                     Text(
                         "Latitude ${"%.4f".format(p.lat)}°, longitude ${"%.4f".format(p.lon)}°. The sun position is calculated for this spot. " +
-                            "Modules are drawn at the design tilt facing south, and the frame (columns, rafters, purlins, bracing) is a schematic with a column about every 2.4 m. " +
-                            "The exact member sizes and the checks are on the Design tab.",
+                            (if (result?.structure != null) "Modules sit on the real analysed frame: columns (grey), rafters (amber), purlins (teal), braces (red). Switch on Dimensions to see lengths and heights. Walkways are green and cast no shadow."
+                            else "Modules are drawn at the design tilt facing south and the frame is a schematic. Run the design to see the real members."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    result?.structure?.let { st ->
+                        Text("Steel: ${st.rows.sumOf { it.pieces }} pieces, ${"%.0f".format(st.totalKg)} kg in total (full schedule on the Finish tab).", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
         }
@@ -293,6 +331,7 @@ private fun Scene3D(
     sc: Scene, sun: Sun.Pos, shadows: Boolean, yaw: Float, pitch: Float, dist: Float,
     onOrbit: (Float, Float, Float) -> Unit, modifier: Modifier,
 ) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val skyTop = if (sun.up) Color(0xFF8EC5FF) else Color(0xFF0B1226)
     val skyBottom = if (sun.up) Color(0xFFEAF4FF) else Color(0xFF1B2A4A)
     Canvas(
@@ -356,6 +395,14 @@ private fun Scene3D(
         }
         ops.sortByDescending { it.depth }
         ops.forEach { it.draw(this) }
+
+        sc.labels.forEach { (v, txt) ->
+            val o = proj(v) ?: return@forEach
+            val lay = measurer.measure(txt, androidx.compose.ui.text.TextStyle(fontSize = 10.sp, color = Color(0xFF0F172A)))
+            val tl = Offset(o.x - lay.size.width / 2f, o.y - lay.size.height / 2f)
+            drawRoundRect(Color.White.copy(alpha = 0.85f), tl - Offset(4f, 2f), androidx.compose.ui.geometry.Size(lay.size.width + 8f, lay.size.height + 4f), androidx.compose.ui.geometry.CornerRadius(6f))
+            drawText(lay, topLeft = tl)
+        }
 
         // the sun itself, in its real direction
         if (sun.up) {

@@ -88,3 +88,16 @@ def test_rotated_part_keeps_modules_inside_the_roof():
         for c in tb["cells"]:
             ctr = [sum(q[0] for q in c) / 4, sum(q[1] for q in c) / 4]
             assert place.in_poly(ctr, poly)
+
+
+def test_walkway_keeps_modules_off_strip_without_extra_clearance():
+    import copy
+    from solarframe import pipeline, survey
+    from sample_project import SAMPLE
+    p = copy.deepcopy(SAMPLE)
+    p["obstacles"].append({"name": "Walkway 1", "shape": "rect", "x": 2.0, "y": 0.0, "w": 1.0, "d": 20.0, "h": 0.05, "base": 0})
+    r = survey.calc(pipeline.survey_input(p))
+    for tb in r["tables"]:
+        for c in tb["cells"]:
+            xs = [q[0] for q in c]
+            assert not (max(xs) > 2.0 + 1e-6 and min(xs) < 3.0 - 1e-6)

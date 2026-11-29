@@ -26,6 +26,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.coroutines.resume
+import kotlin.math.max
 
 /** The satellite picture of the site and where it sits on the ground. */
 class SiteMapState(val image: ImageBitmap, val view: MapView)
@@ -96,6 +97,23 @@ object SiteTools {
         } finally { c.disconnect() }
     }.getOrNull()
 
+    /** Reads a picture the user chose (a drawing, a plan, a photo), shrunk so its longest side is at most [maxSide] pixels. */
+    suspend fun readImage(ctx: Context, uri: Uri, maxSide: Int = 2400): Bitmap = withContext(Dispatchers.IO) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) throw SiteException("Could not open that picture.")
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val raw = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: throw SiteException("Could not open that picture.")
+        val longest = max(raw.width, raw.height)
+        if (longest <= maxSide) raw else {
+            val k = maxSide.toFloat() / longest
+            Bitmap.createScaledBitmap(raw, (raw.width * k).toInt().coerceAtLeast(1), (raw.height * k).toInt().coerceAtLeast(1), true)
+        }
+    }
+
     /** Pulls [count] evenly spaced still frames out of a video the user picked and saves them as pictures in the app's own folder. */
     suspend fun extractFrames(ctx: Context, uri: Uri, count: Int = 8): List<Bitmap> = withContext(Dispatchers.IO) {
         val r = MediaMetadataRetriever()
@@ -145,6 +163,24 @@ class SiteFiles(private val ctx: Context) {
     }.getOrNull()
 
     fun clearMap() { mapJpg.delete(); mapMeta.delete() }
+
+    private val drawJpg get() = File(dir, "drawing.jpg")
+    private val drawMeta get() = File(dir, "drawing.json")
+
+    /** The site drawing the user uploaded, with its scale (metres per picture pixel) set by the user. The picture is centred on the survey origin. */
+    fun saveDrawing(bmp: Bitmap, mpp: Double) {
+        drawJpg.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        drawMeta.writeText(JSONObject().apply { put("mpp", mpp); put("w", bmp.width); put("h", bmp.height) }.toString())
+    }
+
+    fun loadDrawing(lat: Double, lon: Double): SiteMapState? = runCatching {
+        if (!drawJpg.exists() || !drawMeta.exists()) return null
+        val o = JSONObject(drawMeta.readText())
+        val bmp = BitmapFactory.decodeFile(drawJpg.path) ?: return null
+        SiteMapState(bmp.asImageBitmap(), MapView(0, lat, lon, bmp.width, bmp.height, bmp.width / 2.0, bmp.height / 2.0, o.getDouble("mpp")))
+    }.getOrNull()
+
+    fun clearDrawing() { drawJpg.delete(); drawMeta.delete() }
 
     fun saveFrames(frames: List<Bitmap>) {
         framesDir.listFiles()?.forEach { it.delete() }

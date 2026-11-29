@@ -34,8 +34,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -48,21 +46,42 @@ import com.solarframe.app.data.Obstacle
 import com.solarframe.app.data.Part
 import com.solarframe.app.data.SiteMapState
 import com.solarframe.app.ui.theme.Palette
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
-enum class Tool { Move, DrawRoof, DrawObstacle }
+enum class Tool { Move, DrawRoof, DrawObstacle, DrawWalkway }
 
 /** The roof area or obstacle currently selected in the editor. */
 data class Sel(val obstacle: Boolean, val index: Int)
 
-private class WRect(val x: Double, val y: Double, val w: Double, val d: Double)
+/** A box in sheet metres; (x, y) is the corner before it is turned by [rot] degrees about its centre. */
+private class WRect(val x: Double, val y: Double, val w: Double, val d: Double, val rot: Double = 0.0) {
+    val cx get() = x + w / 2
+    val cy get() = y + d / 2
+}
 
-private fun Part.rect() = WRect(x, y, w, d)
-private fun Obstacle.rect() = WRect(x, y, if (shape == "round") w else w, if (shape == "round") w else d)
+private fun Part.rect() = WRect(x, y, w, d, if (kind == "flush") 0.0 else rot)
+private fun Obstacle.rect() = WRect(x, y, w, if (shape == "round") w else d)
 private fun snap(v: Double) = Math.round(v * 10.0) / 10.0
-private fun corners(r: WRect) = listOf(r.x to r.y, r.x + r.w to r.y, r.x + r.w to r.y + r.d, r.x to r.y + r.d)
+
+/** Corners counter-clockwise from the lower-left, turned by the box's rotation. */
+private fun corners(r: WRect): List<Pair<Double, Double>> {
+    val c = cos(Math.toRadians(r.rot)); val s = sin(Math.toRadians(r.rot))
+    return listOf(-r.w / 2 to -r.d / 2, r.w / 2 to -r.d / 2, r.w / 2 to r.d / 2, -r.w / 2 to r.d / 2)
+        .map { (a, b) -> (r.cx + a * c - b * s) to (r.cy + a * s + b * c) }
+}
+
+private fun contains(r: WRect, x: Double, y: Double): Boolean {
+    val c = cos(Math.toRadians(-r.rot)); val s = sin(Math.toRadians(-r.rot))
+    val dx = x - r.cx; val dy = y - r.cy
+    val lx = dx * c - dy * s; val ly = dx * s + dy * c
+    return abs(lx) <= r.w / 2 && abs(ly) <= r.d / 2
+}
 
 /** The mapping between roof-sheet metres and screen pixels for the current zoom and pan. */
 private class Xf(val s: Float, val cx: Float, val cy: Float, val mx: Double, val my: Double) {
@@ -74,7 +93,7 @@ private class Xf(val s: Float, val cx: Float, val cy: Float, val mx: Double, val
 
 private fun fitBounds(parts: List<Part>, obstacles: List<Obstacle>): DoubleArray {
     val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
-    parts.forEach { xs += it.x; xs += it.x + it.w; ys += it.y; ys += it.y + it.d }
+    parts.forEach { p -> corners(p.rect()).forEach { xs += it.first; ys += it.second } }
     obstacles.forEach { val r = it.rect(); xs += r.x; xs += r.x + r.w; ys += r.y; ys += r.y + r.d }
     var x0 = xs.minOrNull() ?: -8.0; var x1 = xs.maxOrNull() ?: 8.0
     var y0 = ys.minOrNull() ?: -8.0; var y1 = ys.maxOrNull() ?: 8.0
@@ -85,18 +104,18 @@ private fun fitBounds(parts: List<Part>, obstacles: List<Obstacle>): DoubleArray
 }
 
 /**
- * The roof plan on top of the satellite picture. One finger on a shape moves it, one finger on a corner dot resizes it,
- * one finger on empty ground pans (or draws, when a draw tool is chosen), two fingers pinch-zoom.
+ * The roof plan on top of the satellite picture or the uploaded drawing. One finger on a shape moves it, on a corner dot
+ * resizes it, on the round knob above a roof box turns it. One finger on empty ground pans (or draws, when a draw tool is
+ * chosen); two fingers pinch-zoom.
  */
 @Composable
 fun SiteEditor(
-    parts: List<Part>, obstacles: List<Obstacle>, result: DesignResult?, map: SiteMapState?,
+    parts: List<Part>, obstacles: List<Obstacle>, result: DesignResult?, map: SiteMapState?, attribution: String?,
     tool: Tool, sel: Sel?, onSel: (Sel?) -> Unit,
     onParts: (List<Part>) -> Unit, onObstacles: (List<Obstacle>) -> Unit, onDrawn: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
     val partsU by rememberUpdatedState(parts)
     val obsU by rememberUpdatedState(obstacles)
     val toolU by rememberUpdatedState(tool)
@@ -135,38 +154,49 @@ fun SiteEditor(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val slop = viewConfiguration.touchSlop
                 val handleR = 30.dp.toPx()
+                val knobGap = 34.dp.toPx()
                 val x0 = xfU
                 val start = down.position
                 val startW = x0.wx(start.x) to x0.wy(start.y)
 
                 fun rectOf(s: Sel): WRect? = if (s.obstacle) obsU.getOrNull(s.index)?.rect() else partsU.getOrNull(s.index)?.rect()
+                fun canTurn(s: Sel) = !s.obstacle && partsU.getOrNull(s.index)?.let { it.kind != "flush" } == true
+                fun minSide(s: Sel) = if (s.obstacle) 0.5 else 1.0
                 fun applyRect(s: Sel, r: WRect) {
                     if (s.obstacle) onObsU(obsU.mapIndexed { i, o ->
                         if (i != s.index) o else o.copy(x = r.x, y = r.y, w = r.w, d = if (o.shape == "round") r.w else r.d)
-                    }) else onPartsU(partsU.mapIndexed { i, p -> if (i != s.index) p else p.copy(x = r.x, y = r.y, w = r.w, d = r.d) })
+                    }) else onPartsU(partsU.mapIndexed { i, p -> if (i != s.index) p else p.copy(x = r.x, y = r.y, w = r.w, d = r.d, rot = r.rot) })
                 }
                 fun hitBody(px: Offset): Sel? {
                     val x = x0.wx(px.x); val y = x0.wy(px.y)
-                    fun inside(r: WRect) = x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.d
-                    selU?.let { s -> rectOf(s)?.let { if (inside(it)) return s } }
-                    for (i in obsU.indices.reversed()) if (inside(obsU[i].rect())) return Sel(true, i)
-                    for (i in partsU.indices.reversed()) if (inside(partsU[i].rect())) return Sel(false, i)
+                    selU?.let { s -> rectOf(s)?.let { if (contains(it, x, y)) return s } }
+                    for (i in obsU.indices.reversed()) if (contains(obsU[i].rect(), x, y)) return Sel(true, i)
+                    for (i in partsU.indices.reversed()) if (contains(partsU[i].rect(), x, y)) return Sel(false, i)
                     return null
                 }
+                /** screen position of the round turn knob of a roof box: out from the middle of its top edge */
+                fun knob(r: WRect): Offset {
+                    val cs = corners(r)
+                    val mid = Offset(x0.px((cs[2].first + cs[3].first) / 2), x0.py((cs[2].second + cs[3].second) / 2))
+                    val ctr = Offset(x0.px(r.cx), x0.py(r.cy))
+                    val v = mid - ctr; val l = v.getDistance().coerceAtLeast(1f)
+                    return mid + v * (knobGap / l)
+                }
 
-                // which corner dot of the selected shape is under the finger
+                // what is under the finger: the turn knob, a corner dot of the selected shape, or nothing special
+                var onKnob = false
                 var cornerIdx = -1
                 selU?.let { s ->
                     rectOf(s)?.let { r ->
-                        corners(r).forEachIndexed { i, c ->
-                            val d = Offset(x0.px(c.first), x0.py(c.second)) - start
-                            if (d.getDistance() <= handleR && cornerIdx < 0) cornerIdx = i
+                        if (canTurn(s) && (knob(r) - start).getDistance() <= handleR) onKnob = true
+                        else corners(r).forEachIndexed { i, c ->
+                            if ((Offset(x0.px(c.first), x0.py(c.second)) - start).getDistance() <= handleR && cornerIdx < 0) cornerIdx = i
                         }
                     }
                 }
 
                 var moved = false; var multi = false
-                var kind = 0 // 1 resize, 2 move, 3 draw, 4 pan
+                var kind = 0 // 1 resize, 2 move, 3 draw, 4 pan, 5 turn
                 var target: Sel? = null
                 var origin: WRect? = null
                 var lastPan = start
@@ -193,7 +223,8 @@ fun SiteEditor(
                     if (!moved && (c.position - start).getDistance() > slop) {
                         moved = true
                         lastPan = start
-                        if (cornerIdx >= 0 && selU != null) { kind = 1; target = selU; origin = rectOf(selU!!) }
+                        if (onKnob && selU != null) { kind = 5; target = selU; origin = rectOf(selU!!) }
+                        else if (cornerIdx >= 0 && selU != null) { kind = 1; target = selU; origin = rectOf(selU!!) }
                         else {
                             val hit = if (toolU == Tool.Move) hitBody(start) else null
                             if (hit != null) { kind = 2; target = hit; origin = rectOf(hit); onSelU(hit) }
@@ -206,26 +237,39 @@ fun SiteEditor(
                         when (kind) {
                             1 -> {
                                 val s = target!!; val o = origin!!
-                                val cs = corners(o); val opp = cs[(cornerIdx + 2) % 4]
+                                val opp = corners(o)[(cornerIdx + 2) % 4]
                                 var nx = snap(cx); var ny = snap(cy)
-                                if (s.obstacle && obsU.getOrNull(s.index)?.shape == "round") {
-                                    val side = max(abs(nx - opp.first), abs(ny - opp.second))
-                                    nx = opp.first + (if (nx >= opp.first) side else -side)
-                                    ny = opp.second + (if (ny >= opp.second) side else -side)
-                                }
-                                val l = min(nx, opp.first); val b = min(ny, opp.second)
-                                val w = max(abs(nx - opp.first), 1.0); val d = max(abs(ny - opp.second), 1.0)
-                                applyRect(s, WRect(if (nx < opp.first) opp.first - w else l, if (ny < opp.second) opp.second - d else b, w, d))
+                                val ec = cos(Math.toRadians(o.rot)); val es = sin(Math.toRadians(o.rot))
+                                var w = abs((nx - opp.first) * ec + (ny - opp.second) * es)
+                                var d = abs(-(nx - opp.first) * es + (ny - opp.second) * ec)
+                                if (s.obstacle && obsU.getOrNull(s.index)?.shape == "round") { val m = max(w, d); w = m; d = m }
+                                w = max(w, minSide(s)); d = max(d, minSide(s))
+                                // the new centre is halfway between the fixed corner and the dragged one (along the box's own axes)
+                                val sx = if ((nx - opp.first) * ec + (ny - opp.second) * es >= 0) 1.0 else -1.0
+                                val sy = if (-(nx - opp.first) * es + (ny - opp.second) * ec >= 0) 1.0 else -1.0
+                                val ccx = opp.first + (sx * w * ec - sy * d * es) / 2
+                                val ccy = opp.second + (sx * w * es + sy * d * ec) / 2
+                                applyRect(s, WRect(snap(ccx - w / 2), snap(ccy - d / 2), w, d, o.rot))
                             }
                             2 -> {
                                 val s = target!!; val o = origin!!
-                                applyRect(s, WRect(snap(o.x + (cx - startW.first)), snap(o.y + (cy - startW.second)), o.w, o.d))
+                                applyRect(s, WRect(snap(o.x + (cx - startW.first)), snap(o.y + (cy - startW.second)), o.w, o.d, o.rot))
                             }
                             3 -> {
                                 val a = snap(startW.first); val b = snap(startW.second)
                                 draft = WRect(min(a, snap(cx)), min(b, snap(cy)), abs(snap(cx) - a), abs(snap(cy) - b))
                             }
                             4 -> { pan += c.position - lastPan; lastPan = c.position }
+                            5 -> {
+                                val s = target!!; val o = origin!!
+                                var deg = Math.toDegrees(atan2(cy - o.cy, cx - o.cx)) - 90.0
+                                deg = Math.round(deg).toDouble()
+                                val near = Math.round(deg / 90.0) * 90.0
+                                if (abs(deg - near) <= 2.0) deg = near            // sticks to square-on
+                                while (deg > 180) deg -= 360
+                                while (deg <= -180) deg += 360
+                                applyRect(s, WRect(o.x, o.y, o.w, o.d, deg))
+                            }
                         }
                     }
                     if (c.positionChanged()) c.consume()
@@ -234,13 +278,23 @@ fun SiteEditor(
                 if (!moved && !multi) onSelU(hitBody(start))
                 val d = draft
                 if (d != null) {
-                    if (d.w >= 1.0 && d.d >= 1.0) {
-                        if (toolU == Tool.DrawRoof) {
-                            onPartsU(partsU + Part("Roof ${partsU.size + 1}", d.x, d.y, d.w, d.d))
-                            onSelU(Sel(false, partsU.size))
-                        } else {
-                            onObsU(obsU + Obstacle("Obstacle ${obsU.size + 1}", "rect", d.x, d.y, d.w, d.d, 2.0))
-                            onSelU(Sel(true, obsU.size))
+                    val lim = if (toolU == Tool.DrawRoof) 1.0 else 0.5
+                    if (d.w >= lim && d.d >= lim) {
+                        when (toolU) {
+                            Tool.DrawRoof -> {
+                                onPartsU(partsU + Part("Roof ${partsU.size + 1}", d.x, d.y, d.w, d.d))
+                                onSelU(Sel(false, partsU.size))
+                            }
+                            Tool.DrawWalkway -> {
+                                val n = obsU.count { it.isWalkway } + 1
+                                onObsU(obsU + Obstacle("Walkway $n", "rect", d.x, d.y, d.w, d.d, 0.05))
+                                onSelU(Sel(true, obsU.size))
+                            }
+                            else -> {
+                                val n = obsU.count { !it.isWalkway } + 1
+                                onObsU(obsU + Obstacle("Obstacle $n", "rect", d.x, d.y, d.w, d.d, 2.0))
+                                onSelU(Sel(true, obsU.size))
+                            }
                         }
                         onDrawnU()
                     }
@@ -254,7 +308,7 @@ fun SiteEditor(
             val step = when { x.s > 40 -> 1.0; x.s > 12 -> 5.0; else -> 10.0 }
             var gx = Math.floor((x.wx(0f)) / step) * step
             while (x.px(gx) <= size.width) { drawLine(grid, Offset(x.px(gx), 0f), Offset(x.px(gx), size.height), 1f); gx += step }
-            var gy = Math.floor(x.wy(size.height.toFloat()) / step) * step
+            var gy = Math.floor(x.wy(size.height) / step) * step
             while (x.py(gy) >= 0f) { drawLine(grid, Offset(0f, x.py(gy)), Offset(size.width, x.py(gy)), 1f); gy += step }
         } else {
             val v = map.view
@@ -264,7 +318,6 @@ fun SiteEditor(
                 IntOffset(x.px(v.leftM).toInt(), x.py(v.topM).toInt()), IntSize(dstW, dstH),
                 alpha = mapFade.value, filterQuality = FilterQuality.Medium,
             )
-            // the survey point (the live location)
             val o = Offset(x.px(0.0), x.py(0.0))
             drawCircle(Color.White, 9f, o); drawCircle(Palette.Sky, 6f, o)
         }
@@ -273,15 +326,22 @@ fun SiteEditor(
         val dash = PathEffect.dashPathEffect(floatArrayOf(18f, 12f))
         val label = TextStyle(color = if (onMap) Color.White else labelColor, fontSize = 11.sp, shadow = if (onMap) Shadow(Color.Black, Offset.Zero, 5f) else null)
 
+        fun poly(r: WRect): Path = Path().apply {
+            corners(r).forEachIndexed { i, c -> if (i == 0) moveTo(x.px(c.first), x.py(c.second)) else lineTo(x.px(c.first), x.py(c.second)) }
+            close()
+        }
+
         parts.forEachIndexed { i, part ->
             val on = sel == Sel(false, i)
-            val tl = Offset(x.px(part.x), x.py(part.y + part.d)); val sz = Size((part.w * x.s).toFloat(), (part.d * x.s).toFloat())
-            drawRect(Palette.Sun.copy(alpha = if (on) 0.32f else 0.2f), tl, sz)
-            drawRect(Palette.Sun, tl, sz, style = if (on) Stroke(5f) else Stroke(3f, pathEffect = dash))
+            val r = part.rect(); val pth = poly(r)
+            drawPath(pth, Palette.Sun.copy(alpha = if (on) 0.32f else 0.2f))
+            drawPath(pth, Palette.Sun, style = if (on) Stroke(5f) else Stroke(3f, pathEffect = dash))
+            val tl = corners(r)[3].let { Offset(x.px(it.first), x.py(it.second)) }
             drawText(measurer, part.name, tl + Offset(8f, 6f), label)
             if (on) {
-                drawText(measurer, "%.1f × %.1f m".format(part.w, part.d), tl + Offset(8f, 24f), label)
-                handles(x, part.rect())
+                val rot = if (part.kind == "flush" || part.rot == 0.0) "" else "  ·  turned %.0f°".format(part.rot)
+                drawText(measurer, "%.1f × %.1f m%s".format(part.w, part.d, rot), tl + Offset(8f, 24f), label)
+                handles(x, r, turn = part.kind != "flush")
             }
         }
 
@@ -308,22 +368,23 @@ fun SiteEditor(
         obstacles.forEachIndexed { i, o ->
             val on = sel == Sel(true, i)
             val r = o.rect()
+            val base = if (o.isWalkway) Palette.Good else Palette.Bad
             if (o.shape == "round") {
                 val rad = (o.w / 2 * x.s).toFloat(); val c = Offset(x.px(o.x + o.w / 2), x.py(o.y + o.w / 2))
-                drawCircle(Palette.Bad.copy(alpha = if (on) 0.5f else 0.35f), rad, c)
-                drawCircle(Palette.Bad, rad, c, style = Stroke(if (on) 5f else 3f))
+                drawCircle(base.copy(alpha = if (on) 0.5f else 0.35f), rad, c)
+                drawCircle(base, rad, c, style = Stroke(if (on) 5f else 3f))
             } else {
                 val tl = Offset(x.px(o.x), x.py(o.y + o.d)); val sz = Size((o.w * x.s).toFloat(), (o.d * x.s).toFloat())
-                drawRect(Palette.Bad.copy(alpha = if (on) 0.5f else 0.35f), tl, sz)
-                drawRect(Palette.Bad, tl, sz, style = Stroke(if (on) 5f else 3f))
+                drawRect(base.copy(alpha = if (on) 0.5f else 0.35f), tl, sz)
+                drawRect(base, tl, sz, style = Stroke(if (on) 5f else 3f))
             }
             drawText(measurer, o.name, Offset(x.px(r.x) + 6f, x.py(r.y + r.d) + 4f), label)
-            if (on) handles(x, r)
+            if (on) handles(x, r, turn = false)
         }
 
         draft?.let { d ->
             val tl = Offset(x.px(d.x), x.py(d.y + d.d)); val sz = Size((d.w * x.s).toFloat(), (d.d * x.s).toFloat())
-            val c = if (tool == Tool.DrawObstacle) Palette.Bad else Palette.Sun
+            val c = when (tool) { Tool.DrawObstacle -> Palette.Bad; Tool.DrawWalkway -> Palette.Good; else -> Palette.Sun }
             drawRect(c.copy(alpha = 0.3f), tl, sz); drawRect(c, tl, sz, style = Stroke(4f))
             drawText(measurer, "%.1f × %.1f m".format(d.w, d.d), tl + Offset(8f, 6f), label)
         }
@@ -333,12 +394,22 @@ fun SiteEditor(
         val bx = 18.dp.toPx(); val by = size.height - 18.dp.toPx()
         drawLine(if (onMap) Color.White else labelColor, Offset(bx, by), Offset(bx + (barM * x.s).toFloat(), by), 5f)
         drawText(measurer, "${barM.toInt()} m", Offset(bx, by - 20.dp.toPx()), label)
-        if (onMap) drawText(measurer, "Imagery © Esri", Offset(size.width - 96.dp.toPx(), size.height - 22.dp.toPx()), label)
+        if (onMap && attribution != null) drawText(measurer, attribution, Offset(size.width - 96.dp.toPx(), size.height - 22.dp.toPx()), label)
     }
 }
 
-private fun DrawScope.handles(x: Xf, r: WRect) {
-    corners(r).forEach { (cx, cy) ->
+private fun DrawScope.handles(x: Xf, r: WRect, turn: Boolean) {
+    val cs = corners(r)
+    if (turn) {
+        val mid = Offset(x.px((cs[2].first + cs[3].first) / 2), x.py((cs[2].second + cs[3].second) / 2))
+        val ctr = Offset(x.px(r.cx), x.py(r.cy))
+        val v = mid - ctr; val l = v.getDistance().coerceAtLeast(1f)
+        val knob = mid + v * (34.dp.toPx() / l)
+        drawLine(Color.White, mid, knob, 3f)
+        drawCircle(Color.White, 13.dp.toPx() * 0.6f, knob)
+        drawCircle(Palette.Sky, 13.dp.toPx() * 0.42f, knob)
+    }
+    cs.forEach { (cx, cy) ->
         val o = Offset(x.px(cx), x.py(cy))
         drawCircle(Color.White, 14.dp.toPx() * 0.55f, o)
         drawCircle(Palette.Sun, 14.dp.toPx() * 0.4f, o)
