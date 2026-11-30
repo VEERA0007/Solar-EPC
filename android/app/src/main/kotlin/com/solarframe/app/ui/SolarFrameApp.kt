@@ -15,6 +15,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -82,7 +89,9 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var welcome by rememberSaveable { mutableStateOf(true) }
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Box(Modifier.fillMaxSize()) {
+    AuroraBackground()
+    Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent) {
       AnimatedContent(
         targetState = welcome,
         transitionSpec = { (fadeIn(tween(500)) + scaleIn(tween(500), initialScale = 0.96f)).togetherWith(fadeOut(tween(300))) },
@@ -97,13 +106,16 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
             )
         } else Column(Modifier.fillMaxSize()) {
             TopBar(vm, onSettings = { showSettings = true })
+            JourneyBar(tab)
             Box(Modifier.weight(1f)) {
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
-                        (slideInHorizontally(tween(380, easing = FastOutSlowInEasing)) { dir * (it / 5) } + fadeIn(tween(320)))
-                            .togetherWith(slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -dir * (it / 6) } + fadeOut(tween(200)))
+                        (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { dir * (it / 9) } + fadeIn(tween(300, delayMillis = 90)) +
+                            androidx.compose.animation.scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.95f))
+                            .togetherWith(slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -dir * (it / 12) } + fadeOut(tween(140)) +
+                                androidx.compose.animation.scaleOut(tween(260), targetScale = 0.97f))
                     },
                     label = "tabs",
                 ) { t ->
@@ -122,6 +134,7 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
             BottomBar(tab) { tab = it }
         }
       }
+    }
     }
     UpdateHost()
     if (showSettings) SettingsDialog(vm, onDismiss = { showSettings = false })
@@ -163,28 +176,56 @@ private fun TopBar(vm: AppViewModel, onSettings: () -> Unit) {
     }
 }
 
-/** A floating pill bar; the highlight glides to the selected tab and the icon lifts a little. */
+/** Progress through the survey, from site to finish: seven segments that fill as you move along, and the name of the step. */
+@Composable
+private fun JourneyBar(selected: Int) {
+    val steps = Tab.entries.filter { it.inBar }
+    val idx = if (selected == Tab.Bom.ordinal) steps.lastIndex else selected.coerceIn(0, steps.lastIndex)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            steps.forEachIndexed { i, _ ->
+                val f by animateFloatAsState(if (i <= idx) 1f else 0f, tween(500, easing = FastOutSlowInEasing), label = "seg")
+                Box(Modifier.weight(1f).height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(CircleShape).background(if (i == idx) Palette.sunGradient else Palette.goodGradient))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            androidx.compose.animation.Crossfade(steps[idx].label, tween(250), label = "step-name") {
+                Text("Step ${idx + 1} of ${steps.size}  ·  $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Text("${((idx + 1) * 100 / steps.size)}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A floating glass dock: the chosen tab opens out into a pill with its name, the others stay as icons, so seven tabs never feel crowded. */
 @Composable
 private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
     Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f))
+                .border(1.dp, Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.24f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))), RoundedCornerShape(30.dp))
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Tab.entries.forEachIndexed { i, t ->
                 if (!t.inBar) return@forEachIndexed
                 val on = i == selected || (t == Tab.Finish && selected == Tab.Bom.ordinal)
-                val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent, tween(300), label = "tab-bg")
+                val grow by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "tab-grow")
+                val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else androidx.compose.ui.graphics.Color.Transparent, tween(300), label = "tab-bg")
                 val fg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(300), label = "tab-fg")
-                val lift by animateDpAsState(if (on) (-2).dp else 0.dp, tween(300), label = "tab-lift")
-                val grow by animateFloatAsState(if (on) 1f else 0f, tween(300), label = "tab-grow")
-                Column(
-                    Modifier.weight(1f + 0.35f * grow).clip(RoundedCornerShape(22.dp)).background(bg)
-                        .bounceClick { onSelect(i) }.padding(vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                    Modifier.weight(1f + 1.5f * grow.coerceIn(0f, 1.2f)).height(46.dp).clip(RoundedCornerShape(24.dp)).background(bg)
+                        .bounceClick { onSelect(i) },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(24.dp).offset(y = lift))
-                    Text(t.label, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
+                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(24.dp).scale(1f + 0.12f * grow))
+                    if (grow > 0.02f) {
+                        androidx.compose.foundation.layout.Spacer(Modifier.width((5f * grow).dp))
+                        Text(t.label, style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = grow.coerceIn(0f, 1f)), maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

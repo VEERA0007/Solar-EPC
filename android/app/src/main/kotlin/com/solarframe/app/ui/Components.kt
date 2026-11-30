@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -68,11 +69,15 @@ import java.util.Locale
 fun Modifier.bounceClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val s by animateFloatAsState(
         if (pressed && enabled) 0.96f else 1f,
         spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium), label = "press",
     )
-    this.scale(s).clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+    this.scale(s).clickable(interactionSource = source, indication = null, enabled = enabled) {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        onClick()
+    }
 }
 
 /** Fades and slides its content in, a little later for each [index], so a screen builds up instead of popping in. */
@@ -91,8 +96,8 @@ fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.74f),
+        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))),
         tonalElevation = 0.dp,
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -129,6 +134,17 @@ fun PrimaryButton(
             .bounceClick(enabled = enabled && !loading, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        if (enabled && !loading) {
+            val sweep by androidx.compose.animation.core.rememberInfiniteTransition(label = "shine").animateFloat(
+                -0.4f, 1.4f, androidx.compose.animation.core.infiniteRepeatable(tween(3200, delayMillis = 1400, easing = FastOutSlowInEasing)), label = "shine",
+            )
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val x = size.width * sweep
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.28f), Color.Transparent), x - size.width * 0.18f, x + size.width * 0.18f),
+                )
+            }
+        }
         Crossfade(targetState = loading, animationSpec = tween(220), label = "btn") { busy ->
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Palette.Ink, strokeWidth = 2.6.dp)
             else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
