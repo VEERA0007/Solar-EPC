@@ -107,12 +107,7 @@ fun GradientCard(brush: Brush, modifier: Modifier = Modifier, content: @Composab
 }
 
 @Composable
-fun ScreenTitle(title: String, subtitle: String) {
-    Column(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+fun ScreenTitle(title: String, subtitle: String) = ScreenBanner(title, subtitle)
 
 @Composable
 fun CardTitle(text: String, hint: String? = null) {

@@ -238,6 +238,9 @@ def evaluate(p, fixed_level=None):
         return clean({"state": res.get("state", "error"), "missing": res.get("warnings", []), "survey": res,
                       "disclaimer": DISCLAIMER})
     lb = survey.layout_blocks(res, sin["lowMm"])
+    if "blocks" not in lb:
+        return clean({"state": "missing", "missing": [lb.get("error", "The roof layout could not be turned into tables.")],
+                      "survey": res, "disclaimer": DISCLAIMER})
     blocks = lb["blocks"]
     if not blocks:
         return clean({"state": "missing", "missing": ["No elevated tables fit the roof parts; check sizes and setbacks"],

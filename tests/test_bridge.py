@@ -101,3 +101,20 @@ def test_walkway_keeps_modules_off_strip_without_extra_clearance():
         for c in tb["cells"]:
             xs = [q[0] for q in c]
             assert not (max(xs) > 2.0 + 1e-6 and min(xs) < 3.0 - 1e-6)
+
+
+def test_many_tables_and_no_tables_report_clearly_instead_of_crashing():
+    import copy, time
+    from solarframe import pipeline
+    from sample_project import SAMPLE
+    # a roof cut into many strips by walkways gives many tables; it must still design
+    p = copy.deepcopy(SAMPLE)
+    for i in range(6):
+        p["obstacles"].append({"name": "Walkway %d" % (i + 1), "shape": "rect", "x": 1.0 + i * 3.0, "y": 0.0, "w": 0.6, "d": 40.0, "h": 0.05, "base": 0})
+    t = time.time(); out = pipeline.evaluate(p)
+    assert out["state"] in ("pass", "fail", "missing"), out["state"]
+    # a roof that is all obstacle has no tables: a message, never a KeyError
+    q = copy.deepcopy(SAMPLE)
+    q["obstacles"].append({"name": "Everything", "shape": "rect", "x": -50, "y": -50, "w": 200, "d": 200, "h": 3.0, "base": 0})
+    out = pipeline.evaluate(q)
+    assert out["state"] == "missing" and out["missing"]

@@ -11,7 +11,7 @@ from . import shadow as E
 from .jsnum import js_round, js_str, to_fixed
 
 RAD = math.pi / 180
-MAXBLOCKS = 30
+MAXBLOCKS = 100
 
 
 def _isnum(v):

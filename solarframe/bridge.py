@@ -57,7 +57,9 @@ def evaluate(body, q):
     try:
         out = pipeline.evaluate(p, fixed_level=level)
     except (KeyError, TypeError, ValueError) as e:
-        return _err("Project could not be read: %s" % e)
+        import traceback
+        fr = traceback.extract_tb(e.__traceback__)[-1]
+        return _err("Project could not be read: %s (%s line %d)" % (e, fr.filename.replace("\\", "/").split("/")[-1], fr.lineno))
     pub = pipeline.public(out)
     if out.get("_runs"):
         did = uuid.uuid4().hex[:12]
