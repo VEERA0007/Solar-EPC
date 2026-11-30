@@ -282,7 +282,8 @@ private fun SunScene() {
 
 private val STEP_COLORS = listOf(Palette.Sky, Palette.Teal, Palette.Sun, Palette.SunDeep, Color(0xFFA78BFA), Palette.Good)
 
-/** The eight-step journey as big swipeable cards. */
+/** The journey as big swipeable cards. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun StepCarousel() {
     val state = rememberLazyListState()
