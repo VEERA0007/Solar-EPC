@@ -191,7 +191,7 @@ private fun JourneyBar(selected: Int) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            androidx.compose.animation.Crossfade(steps[idx].label, tween(250), label = "step-name") {
+            androidx.compose.animation.Crossfade(targetState = steps[idx].label, animationSpec = tween(250), label = "step-name") {
                 Text("Step ${idx + 1} of ${steps.size}  ·  $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             Text("${((idx + 1) * 100 / steps.size)}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
