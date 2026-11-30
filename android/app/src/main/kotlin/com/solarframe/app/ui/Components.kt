@@ -13,6 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -94,10 +96,10 @@ fun Stagger(index: Int, modifier: Modifier = Modifier, content: @Composable () -
 @Composable
 fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.74f),
-        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))),
+        modifier = modifier.fillMaxWidth().bolts(),
+        shape = PlateShape,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.90f),
+        border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(SteelLight.copy(alpha = 0.55f), SteelDark.copy(alpha = 0.6f), SteelMid.copy(alpha = 0.45f)))),
         tonalElevation = 0.dp,
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -106,7 +108,7 @@ fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() 
 
 @Composable
 fun GradientCard(brush: Brush, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Box(modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(brush)) {
+    Box(modifier.fillMaxWidth().clip(PlateShape).background(brush).bolts()) {
         Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
@@ -129,7 +131,7 @@ fun PrimaryButton(
 ) {
     val alpha by animateFloatAsState(if (enabled) 1f else 0.45f, tween(200), label = "enabled")
     Box(
-        modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(18.dp))
+        modifier.fillMaxWidth().height(54.dp).clip(CutCornerShape(topStart = 16.dp, bottomEnd = 16.dp))
             .background(Palette.sunGradient, alpha = alpha)
             .bounceClick(enabled = enabled && !loading, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -158,8 +160,8 @@ fun PrimaryButton(
 @Composable
 fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
     Row(
-        modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .bounceClick(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.clip(PlateSmall).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, SteelMid.copy(alpha = 0.35f), PlateSmall).bounceClick(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
@@ -215,7 +217,7 @@ fun formatNumber(v: Double, decimals: Int): String {
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp),
+        modifier.fillMaxWidth().clip(PlateSmall).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEachIndexed { i, label ->
@@ -223,7 +225,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, tween(240), label = "seg-bg")
             val fg by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, tween(240), label = "seg-fg")
             Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(bg).bounceClick { onSelect(i) }.padding(vertical = 10.dp),
+                Modifier.weight(1f).clip(CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp)).background(bg).bounceClick { onSelect(i) }.padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, style = MaterialTheme.typography.labelLarge, color = fg) }
         }
@@ -240,7 +242,7 @@ fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             val fg by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(240), label = "chip-fg")
             Text(
                 label, style = MaterialTheme.typography.labelMedium, color = fg,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).bounceClick { onSelect(i) }.padding(horizontal = 14.dp, vertical = 9.dp),
+                modifier = Modifier.clip(CutCornerShape(topStart = 9.dp, bottomEnd = 9.dp)).background(bg).bounceClick { onSelect(i) }.padding(horizontal = 14.dp, vertical = 9.dp),
             )
         }
     }
@@ -257,7 +259,7 @@ fun AnimatedNumber(value: Double, decimals: Int = 0, modifier: Modifier = Modifi
 @Composable
 fun StatTile(label: String, value: Double, unit: String, decimals: Int, accent: Color, modifier: Modifier = Modifier) {
     Column(
-        modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(14.dp),
+        modifier.clip(PlateSmall).background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, SteelMid.copy(alpha = 0.3f), PlateSmall).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -308,7 +310,7 @@ fun Banner(text: String, kind: Kind = Kind.Info, modifier: Modifier = Modifier) 
         Kind.Bad -> Palette.Bad to Icons.Rounded.Error
     }
     Row(
-        modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(color.copy(alpha = 0.14f)).padding(14.dp),
+        modifier.fillMaxWidth().clip(PlateSmall).background(color.copy(alpha = 0.14f)).border(1.dp, color.copy(alpha = 0.45f), PlateSmall).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
     ) {
         Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))

@@ -10,6 +10,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.drawText
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
 import androidx.compose.runtime.derivedStateOf
@@ -102,13 +106,14 @@ fun WelcomeScreen(projectName: String, hasProject: Boolean, onStart: () -> Unit,
     val top = if (dark) Color(0xFF16254A) else Color(0xFFFFE9B8)
     val bottom = MaterialTheme.colorScheme.background
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom, bottom)))) {
+    Box(Modifier.fillMaxSize()) {
+        com.solarframe.app.ui.BlueprintBackground()
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(10.dp))
-            Stagger(0) { SunScene() }
+            Stagger(0) { TrussScene() }
             Spacer(Modifier.height(14.dp))
             Stagger(2) {
                 Text("$greeting 👋", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -126,7 +131,7 @@ fun WelcomeScreen(projectName: String, hasProject: Boolean, onStart: () -> Unit,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 18.dp),
                 )
             }
-            Stagger(5) { StepCarousel() }
+            Stagger(5) { StepLadder() }
             Spacer(Modifier.weight(1f))
             Stagger(10) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 16.dp)) {
@@ -188,132 +193,172 @@ private fun StepRow(n: Int, s: Step) {
 
 
 /**
- * A little roof under a sky you can drag: the sun, the sky colour, the glint on the panels and the shadow on the ground all follow
- * your finger from sunrise to sunset.
+ * A roof truss that draws itself member by member over a drafting grid, then takes its solar panels. The sky behind it follows your
+ * finger: drag to move the sun and the shadow, the sky colour and the glint on each slope follow.
  */
 @Composable
-private fun SunScene() {
+private fun TrussScene() {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val time = remember { Animatable(0.12f) }
+    val build = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var touched by remember { mutableStateOf(false) }
-    val drift = rememberInfiniteTransition(label = "clouds")
+    val drift = rememberInfiniteTransition(label = "scene")
     val cloud by drift.animateFloat(0f, 1f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "cloud")
     val pulse by drift.animateFloat(0.7f, 1f, infiniteRepeatable(tween(2200), RepeatMode.Reverse), label = "glow")
-    LaunchedEffect(Unit) { time.animateTo(0.5f, tween(2600, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    LaunchedEffect(Unit) {
+        launch { time.animateTo(0.5f, tween(3200, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+        build.animateTo(1f, tween(3000, delayMillis = 300, easing = LinearEasing))
+    }
     val t = time.value
-    val elev = sin(PI * t).toFloat().coerceAtLeast(0f)                // 0 at the horizon, 1 at noon
+    val elev = sin(PI * t).toFloat().coerceAtLeast(0f)
     val hours = 5.5 + t * 13.0
     val label = "%d:%02d  ·  sun %d° high".format(hours.toInt(), ((hours % 1) * 60).toInt(), (elev * 90).toInt())
 
     Box(
-        Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(30.dp)).pointerInput(Unit) {
-            detectDragGestures(onDragStart = { touched = true }) { change, _ ->
-                change.consume(); scope.launch { time.snapTo(((change.position.x / size.width - 0.06f) / 0.88f).coerceIn(0f, 1f)) }
-            }
-        }.pointerInput(Unit) {
-            detectTapGestures { o -> touched = true; scope.launch { time.animateTo(((o.x / size.width - 0.06f) / 0.88f).coerceIn(0f, 1f), tween(450)) } }
-        },
+        Modifier.fillMaxWidth().height(270.dp).clip(com.solarframe.app.ui.PlateShape)
+            .border(1.5.dp, Brush.linearGradient(listOf(com.solarframe.app.ui.SteelLight.copy(alpha = 0.6f), com.solarframe.app.ui.SteelDark)), com.solarframe.app.ui.PlateShape)
+            .pointerInput(Unit) {
+                detectDragGestures(onDragStart = { touched = true }) { change, _ ->
+                    change.consume(); scope.launch { time.snapTo(((change.position.x / size.width - 0.06f) / 0.88f).coerceIn(0f, 1f)) }
+                }
+            }.pointerInput(Unit) {
+                detectTapGestures { o -> touched = true; scope.launch { time.animateTo(((o.x / size.width - 0.06f) / 0.88f).coerceIn(0f, 1f), tween(450)) } }
+            },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
-            val horizon = h * 0.74f
-            // sky: dawn and dusk are warm and low, midday is blue
-            val night = if (dark) Color(0xFF0E1B3D) else Color(0xFF7E9BD6)
-            val topSky = lerp(lerp(night, Color(0xFF5B6CC8), (elev * 3f).coerceAtMost(1f)), if (dark) Color(0xFF2D6BD6) else Color(0xFF59AEFF), elev)
-            val lowSky = lerp(Color(0xFFFF9B62), if (dark) Color(0xFF8CC4FF) else Color(0xFFD4EBFF), elev.coerceAtLeast(0.15f))
+            val horizon = h * 0.80f
+            val night = if (dark) Color(0xFF0B1730) else Color(0xFF6F8FD0)
+            val topSky = lerp(lerp(night, Color(0xFF3F55A8), (elev * 3f).coerceAtMost(1f)), if (dark) Color(0xFF1E5CC4) else Color(0xFF4FA3FF), elev)
+            val lowSky = lerp(Color(0xFFE0814F), if (dark) Color(0xFF5B9BDB) else Color(0xFFC4E2FF), elev.coerceAtLeast(0.15f))
             drawRect(Brush.verticalGradient(listOf(topSky, lowSky), 0f, horizon), size = Size(w, horizon))
-            // sun on its arc
-            val sx = w * (0.06f + 0.88f * t); val sy = horizon - sin(PI * t).toFloat() * h * 0.60f - 6f
-            drawCircle(Brush.radialGradient(listOf(Palette.Sun.copy(alpha = 0.55f * pulse), Color.Transparent), Offset(sx, sy), h * 0.38f), h * 0.38f, Offset(sx, sy))
-            drawCircle(Brush.linearGradient(listOf(Color(0xFFFFE08A), Palette.SunDeep), Offset(sx - 30f, sy - 30f), Offset(sx + 30f, sy + 30f)), 26f, Offset(sx, sy))
-            // clouds drifting
-            for (k in 0 until 3) {
-                val cx = ((cloud + k / 3f) % 1f) * (w + 160f) - 80f; val cy = h * (0.16f + 0.1f * k)
-                val a = 0.55f * (0.4f + 0.6f * elev)
-                drawOval(Color.White.copy(alpha = a), Offset(cx - 46f, cy - 11f), Size(92f, 24f)); drawOval(Color.White.copy(alpha = a), Offset(cx - 24f, cy - 21f), Size(54f, 28f))
+            // the drawing grid over the sky
+            val g = 22.dp.toPx(); var gx = 0f
+            while (gx < w) { drawLine(Color.White.copy(alpha = 0.07f), Offset(gx, 0f), Offset(gx, h), 1f); gx += g }
+            var gy2 = 0f
+            while (gy2 < h) { drawLine(Color.White.copy(alpha = 0.07f), Offset(0f, gy2), Offset(w, gy2), 1f); gy2 += g }
+            // sun
+            val sx = w * (0.06f + 0.88f * t); val sy = horizon - sin(PI * t).toFloat() * h * 0.66f - 6f
+            drawCircle(Brush.radialGradient(listOf(Palette.Sun.copy(alpha = 0.55f * pulse), Color.Transparent), Offset(sx, sy), h * 0.40f), h * 0.40f, Offset(sx, sy))
+            drawCircle(Brush.linearGradient(listOf(Color(0xFFFFE08A), Palette.SunDeep), Offset(sx - 30f, sy - 30f), Offset(sx + 30f, sy + 30f)), 24f, Offset(sx, sy))
+            for (k in 0 until 2) {
+                val cx = ((cloud + k / 2f) % 1f) * (w + 160f) - 80f; val cy = h * (0.13f + 0.09f * k)
+                val a = 0.5f * (0.4f + 0.6f * elev)
+                drawOval(Color.White.copy(alpha = a), Offset(cx - 44f, cy - 10f), Size(88f, 22f)); drawOval(Color.White.copy(alpha = a), Offset(cx - 22f, cy - 19f), Size(50f, 26f))
             }
-            // far hills and the ground
-            val hills = Path().apply {
-                moveTo(0f, horizon); for (i in 0..24) { val x = w * i / 24f; lineTo(x, horizon - 14f - 12f * sin(i * 0.9f) - 8f * cos(i * 0.4f)) }; lineTo(w, horizon); close()
-            }
-            drawPath(hills, lerp(Color(0xFF1D3B4A), Color(0xFF5E9C8A), elev))
-            drawRect(Brush.verticalGradient(listOf(lerp(Color(0xFF16261F), Color(0xFF4F8A55), elev), lerp(Color(0xFF0E1914), Color(0xFF3C6E43), elev)), horizon, h), Offset(0f, horizon), Size(w, h - horizon))
+            // ground slab with drafting hatch
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF223046), Color(0xFF111A2A)), horizon, h), Offset(0f, horizon), Size(w, h - horizon))
+            drawLine(com.solarframe.app.ui.SteelLight, Offset(0f, horizon), Offset(w, horizon), 3f)
+            var hx = -h; while (hx < w) { drawLine(Color.White.copy(alpha = 0.10f), Offset(hx, h), Offset(hx + (h - horizon), horizon), 1.5f); hx += 14.dp.toPx() }
 
-            // the building (front, side and the panel roof), drawn in simple oblique view
-            val bw = w * 0.30f; val bh = h * 0.28f; val x0 = w * 0.34f; val gy = horizon + 24f
-            val dx = w * 0.10f; val dy = -h * 0.07f; val top = gy - bh
-            // shadow, thrown away from the sun and longer when the sun is low
-            val len = (bh * 1.6f / (0.25f + elev * 1.4f)).coerceAtMost(w * 0.5f)
-            val dir = if (t < 0.5f) 1f else -1f
-            val xa = if (dir > 0) x0 + bw + dx else x0
-            val shadow = Path().apply {
-                moveTo(xa, gy + dy); lineTo(xa + dir * len, gy + dy + 16f); lineTo(xa + dir * len, gy + 30f); lineTo(xa, gy + 10f); close()
+            // the truss
+            val x0 = w * 0.20f; val x1 = w * 0.80f; val xm = w * 0.5f
+            val eave = horizon - h * 0.17f; val apexY = horizon - h * 0.50f
+            val e0 = Offset(x0, eave); val e1 = Offset(x1, eave); val apex = Offset(xm, apexY)
+            val tie = Offset(xm, eave)
+            val m0 = Offset((x0 + xm) / 2, (eave + apexY) / 2); val m1 = Offset((x1 + xm) / 2, (eave + apexY) / 2)
+            // shadow thrown on the ground, longer when the sun is low
+            if (elev > 0.04f) {
+                val dir = if (t < 0.5f) 1f else -1f
+                fun shx(p: Offset) = p.x + dir * ((horizon - p.y) / kotlin.math.tan((0.12 + elev * 1.35)).toFloat()).coerceAtMost(w * 0.5f)
+                val sh = Path().apply { moveTo(x0, horizon); lineTo(shx(e0), horizon + 10f); lineTo(shx(apex), horizon + 20f); lineTo(shx(e1), horizon + 10f); lineTo(x1, horizon); close() }
+                drawPath(sh, Color.Black.copy(alpha = 0.32f * (0.35f + elev)))
             }
-            drawPath(shadow, Color.Black.copy(alpha = 0.30f * (0.3f + elev)))
-            val lit = 0.55f + 0.45f * elev
-            drawRect(lerp(Color(0xFF3B4658), Color(0xFFE6D2B0), lit), Offset(x0, top), Size(bw, bh))
-            val side = Path().apply { moveTo(x0 + bw, top); lineTo(x0 + bw + dx, top + dy); lineTo(x0 + bw + dx, gy + dy); lineTo(x0 + bw, gy); close() }
-            drawPath(side, lerp(Color(0xFF2B3342), Color(0xFFC1AB88), lit))
-            val roof = Path().apply { moveTo(x0, top); lineTo(x0 + bw, top); lineTo(x0 + bw + dx, top + dy); lineTo(x0 + dx, top + dy); close() }
-            drawPath(roof, lerp(Color(0xFF445066), Color(0xFFB8BFCB), lit))
-            // windows
-            for (i in 0 until 3) for (j in 0 until 2) drawRoundRect(Color(0xFFBEE3FF).copy(alpha = 0.35f + 0.5f * (1f - elev) * 0.0f + 0.25f * elev), Offset(x0 + bw * (0.1f + 0.3f * i), top + bh * (0.15f + 0.4f * j)), Size(bw * 0.2f, bh * 0.24f), CornerRadius(4f))
-            // panels on the roof
-            for (i in 0 until 5) for (j in 0 until 2) {
-                val u0 = 0.06f + 0.18f * i; val u1 = u0 + 0.15f; val v0 = 0.12f + 0.44f * j; val v1 = v0 + 0.36f
-                fun p(u: Float, v: Float) = Offset(x0 + u * bw + v * dx, top + v * dy)
-                val q = Path().apply { moveTo(p(u0, v0).x, p(u0, v0).y); lineTo(p(u1, v0).x, p(u1, v0).y); lineTo(p(u1, v1).x, p(u1, v1).y); lineTo(p(u0, v1).x, p(u0, v1).y); close() }
-                val glint = (1f - kotlin.math.abs(t - (0.2f + 0.12f * i)) * 3f).coerceIn(0f, 1f) * elev
-                drawPath(q, lerp(Color(0xFF1E3A8A), Color(0xFF3B82F6), 0.25f + 0.6f * elev + 0f).let { lerp(it, Color.White, glint * 0.7f) })
-                drawPath(q, Color.White.copy(alpha = 0.55f), style = Stroke(1.5f))
+            val members = listOf(
+                Triple(Offset(x0, horizon), e0, 7f), Triple(Offset(x1, horizon), e1, 7f), Triple(e0, e1, 5f), Triple(e0, apex, 7f), Triple(apex, e1, 7f),
+                Triple(apex, tie, 5f), Triple(tie, m0, 4f), Triple(tie, m1, 4f),
+            )
+            val n = members.size
+            members.forEachIndexed { i, (a, b, wd) ->
+                val f = (build.value * n - i).coerceIn(0f, 1f)
+                if (f > 0f) {
+                    val end = a + (b - a) * f
+                    drawLine(Color.Black.copy(alpha = 0.35f), a + Offset(2f, 3f), end + Offset(2f, 3f), wd, StrokeCap.Round)
+                    drawLine(Brush.linearGradient(listOf(com.solarframe.app.ui.SteelLight, com.solarframe.app.ui.SteelMid), a, end), a, end, wd, StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.5f), a - Offset(1f, 1f), end - Offset(1f, 1f), wd * 0.2f, StrokeCap.Round)
+                }
             }
-            // a few swaying plants
-            for (k in 0 until 4) { val px = w * (0.08f + 0.07f * k); drawLine(Color(0xFF2F7D4B), Offset(px, h), Offset(px + 6f * sin(cloud * 40f + k), h - 26f - 6f * k), 4f, StrokeCap.Round) }
+            // base plates and joint bolts
+            for (p in listOf(Offset(x0, horizon), Offset(x1, horizon))) drawRect(com.solarframe.app.ui.SteelMid, p - Offset(14f, 0f), Size(28f, 5f))
+            if (build.value > 0.6f) for (p in listOf(e0, e1, apex, tie, m0, m1)) com.solarframe.app.ui.boltHeadAt(this, p, 4f)
+            // purlins across the rafters
+            val ap = ((build.value - 0.7f) / 0.3f).coerceIn(0f, 1f)
+            if (ap > 0f) for (k in 1..3) for ((a, b) in listOf(e0 to apex, e1 to apex)) {
+                val p = a + (b - a) * (k / 4f); val nx = if (a.x < xm) -1f else 1f
+                drawLine(com.solarframe.app.ui.SteelDark, p, p + Offset(nx * 9f * ap, -9f * ap), 3f, StrokeCap.Round)
+            }
+            // panels on both slopes; the slope that faces the sun lights up
+            if (ap > 0f) for ((a, b) in listOf(e0 to apex, e1 to apex)) {
+                val dx = b.x - a.x; val dy = b.y - a.y; val len = kotlin.math.hypot(dx, dy)
+                val ux = dx / len; val uy = dy / len
+                var nx = uy; var ny = -ux; if (ny > 0) { nx = -nx; ny = -ny }       // outward, upward normal
+                val vx = sx - (a.x + b.x) / 2; val vy = sy - (a.y + b.y) / 2; val vl = kotlin.math.hypot(vx, vy).coerceAtLeast(1f)
+                val lit = ((nx * vx + ny * vy) / vl).coerceIn(0f, 1f) * elev
+                val off = 12f
+                for (k in 0 until 4) {
+                    val s0 = 0.06f + 0.235f * k; val s1 = s0 + 0.2f
+                    val p0 = a + (b - a) * s0 + Offset(nx * off, ny * off) * ap; val p1 = a + (b - a) * s1 + Offset(nx * off, ny * off) * ap
+                    val q = Path().apply { moveTo(p0.x, p0.y); lineTo(p1.x, p1.y); lineTo(p1.x + nx * 9f, p1.y + ny * 9f); lineTo(p0.x + nx * 9f, p0.y + ny * 9f); close() }
+                    drawPath(q, lerp(lerp(Color(0xFF1B2F78), Color(0xFF3F86F5), 0.3f + 0.6f * elev), Color.White, lit * 0.65f))
+                    drawPath(q, Color.White.copy(alpha = 0.6f), style = Stroke(1.2f))
+                }
+            }
+            // dimensions, drafted under the ground line
+            val dim = com.solarframe.app.ui.SteelLight
+            val yd = horizon + 22f
+            drawLine(dim, Offset(x0, yd), Offset(x1, yd), 1.5f)
+            for (xx in listOf(x0, x1)) { drawLine(dim, Offset(xx, horizon + 8f), Offset(xx, yd + 6f), 1.5f); drawLine(dim, Offset(xx - 6f, yd + 5f), Offset(xx + 6f, yd - 5f), 2f) }
+            val lay = measurer.measure("SPAN 12.0 m", androidx.compose.ui.text.TextStyle(color = dim, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+            drawRect(Color(0xFF111A2A), Offset(xm - lay.size.width / 2f - 4f, yd - lay.size.height / 2f), Size(lay.size.width + 8f, lay.size.height.toFloat()))
+            drawText(lay, topLeft = Offset(xm - lay.size.width / 2f, yd - lay.size.height / 2f))
         }
-        com.solarframe.app.ui.RoboCompass(Modifier.align(Alignment.TopEnd).padding(10.dp), 0f, (90f + 180f * t))
+        com.solarframe.app.ui.RoboCompass(Modifier.align(Alignment.TopEnd).padding(12.dp), 0f, (90f + 180f * t))
         Text(
             if (touched) label else "Drag across the sky to move the sun  ·  $label",
-            style = MaterialTheme.typography.labelMedium, color = Color.White,
-            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.38f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelSmall, color = Color.White,
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp).clip(com.solarframe.app.ui.PlateSmall).background(Color.Black.copy(alpha = 0.40f)).padding(horizontal = 10.dp, vertical = 6.dp),
         )
     }
 }
 
-private val STEP_COLORS = listOf(Palette.Sky, Palette.Teal, Palette.Sun, Palette.SunDeep, Color(0xFFA78BFA), Palette.Good)
-
-/** The journey as big swipeable cards. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** The journey as a ladder: two steel rails run down the page and every step sits on a rung that lights up as the ladder is climbed. */
 @Composable
-private fun StepCarousel() {
-    val state = rememberLazyListState()
-    val cur by remember { derivedStateOf { state.firstVisibleItemIndex } }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        LazyRow(state = state, flingBehavior = rememberSnapFlingBehavior(state), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(STEPS) { i, s ->
-                val c = STEP_COLORS[i % STEP_COLORS.size]
-                Column(
-                    Modifier.width(250.dp).clip(RoundedCornerShape(26.dp))
-                        .background(Brush.linearGradient(listOf(c.copy(alpha = 0.32f), MaterialTheme.colorScheme.surfaceVariant)))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(c.copy(alpha = 0.30f)), contentAlignment = Alignment.Center) {
-                            Icon(s.icon, null, tint = c, modifier = Modifier.size(26.dp))
+private fun StepLadder() {
+    var lit by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(900); for (i in 1..STEPS.size) { lit = i; kotlinx.coroutines.delay(300) } }
+    Column(Modifier.fillMaxWidth()) {
+        STEPS.forEachIndexed { i, s ->
+            val on = i < lit
+            val rung by androidx.compose.animation.animateColorAsState(if (on) Palette.Sun else com.solarframe.app.ui.SteelDark, tween(300), label = "rung")
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                Box(Modifier.width(60.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val cy = size.height / 2f
+                        for (x in listOf(size.width * 0.20f, size.width * 0.80f)) {
+                            drawLine(Brush.horizontalGradient(listOf(com.solarframe.app.ui.SteelDark, com.solarframe.app.ui.SteelLight, com.solarframe.app.ui.SteelMid), x - 4f, x + 4f), Offset(x, 0f), Offset(x, size.height), 8f)
                         }
-                        Text("${i + 1}", style = MaterialTheme.typography.headlineMedium, color = c)
+                        drawLine(rung, Offset(size.width * 0.20f, cy), Offset(size.width * 0.80f, cy), 9f, StrokeCap.Round)
+                        if (on) drawLine(Color.White.copy(alpha = 0.55f), Offset(size.width * 0.22f, cy - 2f), Offset(size.width * 0.78f, cy - 2f), 2f, StrokeCap.Round)
                     }
-                    Text(s.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(if (on) Palette.Sun else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = if (on) Palette.Ink else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(
+                    Modifier.weight(1f).padding(vertical = 5.dp).clip(com.solarframe.app.ui.PlateSmall)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
+                        .border(1.dp, (if (on) Palette.Sun else com.solarframe.app.ui.SteelMid).copy(alpha = 0.55f), com.solarframe.app.ui.PlateSmall)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(s.icon, null, tint = if (on) Palette.Sun else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Text(s.title.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
                     Text(s.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            STEPS.indices.forEach { i ->
-                val on = i == cur
-                val wd by androidx.compose.animation.core.animateDpAsState(if (on) 22.dp else 7.dp, tween(250), label = "dot")
-                Box(Modifier.padding(horizontal = 3.dp).height(7.dp).width(wd).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
             }
         }
     }

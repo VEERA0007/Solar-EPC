@@ -8,6 +8,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,24 +43,51 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The title block of every screen: a tinted banner with a small animated picture of what the screen is about. */
+/**
+ * The title block of every screen, drawn like a drawing-sheet title block: a steel plate with the sheet number, the screen name in
+ * engineering lettering, a small animated picture, and a roof truss along the bottom edge whose joints take turns to light up.
+ */
 @Composable
 fun ScreenBanner(title: String, subtitle: String) {
-    val art = when (title) {
-        "Your site" -> 0; "Roof" -> 1; "3D view" -> 2; "Project" -> 3; "Design" -> 4; "Shading" -> 5; "Finish" -> 6; else -> 7
-    }
+    val names = listOf("Your site", "Roof", "3D view", "Project", "Design", "Shading", "Finish")
+    val art = names.indexOf(title).let { if (it < 0) 7 else it }
     val t by rememberInfiniteTransition(label = "banner").animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "t")
-    Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(Palette.Sun.copy(alpha = 0.20f), Palette.Sky.copy(alpha = 0.14f), MaterialTheme.colorScheme.surfaceVariant)))
-            .padding(start = 18.dp, top = 14.dp, bottom = 14.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp).clip(PlateShape)
+            .background(Brush.linearGradient(listOf(Palette.Sun.copy(alpha = 0.16f), MaterialTheme.colorScheme.surfaceVariant, Palette.Sky.copy(alpha = 0.14f))))
+            .border(1.5.dp, Brush.linearGradient(listOf(SteelLight.copy(alpha = 0.6f), SteelDark.copy(alpha = 0.6f))), PlateShape).bolts(),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 18.dp, top = 12.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("SHEET %02d / 07".format(minOf(art + 1, 7)), style = MaterialTheme.typography.labelSmall, color = Palette.Sun)
+                Text(title.uppercase(), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Canvas(Modifier.size(88.dp)) { drawArt(art, t) }
         }
-        Canvas(Modifier.size(92.dp)) { drawArt(art, t) }
+        Canvas(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 6.dp)) { drawTruss(t) }
+    }
+}
+
+/** A Pratt truss strip: chords, verticals and diagonals in steel, with a wave of light running along the joints. */
+private fun DrawScope.drawTruss(t: Float) {
+    val w = size.width; val top = 5f; val bot = size.height - 5f
+    val n = 14; val dx = w / n
+    drawLine(SteelMid, Offset(0f, top), Offset(w, top), 3f); drawLine(SteelMid, Offset(0f, bot), Offset(w, bot), 3f)
+    for (i in 0..n) {
+        val x = i * dx
+        drawLine(SteelDark, Offset(x, top), Offset(x, bot), 2f)
+        if (i < n) drawLine(SteelDark, Offset(x, if (i % 2 == 0) top else bot), Offset(x + dx, if (i % 2 == 0) bot else top), 2f)
+    }
+    for (i in 0..n) {
+        val glow = (1f - kotlin.math.abs(((t * (n + 6)) - i - 3f)) / 3f).coerceIn(0f, 1f)
+        val p = Offset(i * dx, top)
+        drawCircle(Palette.Sun.copy(alpha = 0.25f * glow), 9f * glow + 3f, p)
+        drawCircle(lerp(SteelLight, Palette.Sun, glow), 3.2f, p)
+        drawCircle(SteelMid, 2.6f, Offset(i * dx, bot))
     }
 }
 

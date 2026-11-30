@@ -36,11 +36,11 @@ private val DarkColors = darkColorScheme(
     primary = Palette.Sun, onPrimary = Palette.Ink,
     secondary = Palette.Teal, onSecondary = Palette.Ink,
     tertiary = Palette.Sky,
-    background = Color(0xFF0B1220), onBackground = Color(0xFFEAF0FF),
-    surface = Color(0xFF111A2E), onSurface = Color(0xFFEAF0FF),
-    surfaceVariant = Color(0xFF172238), onSurfaceVariant = Color(0xFF9FB0CF),
-    surfaceContainerHigh = Color(0xFF1B2842),
-    outline = Color(0xFF2A3A5C), outlineVariant = Color(0xFF22304F),
+    background = Color(0xFF07101E), onBackground = Color(0xFFEAF0FF),
+    surface = Color(0xFF0E1A2E), onSurface = Color(0xFFEAF0FF),
+    surfaceVariant = Color(0xFF122238), onSurfaceVariant = Color(0xFF9FB6D8),
+    surfaceContainerHigh = Color(0xFF1B3252),
+    outline = Color(0xFF35527A), outlineVariant = Color(0xFF2A4163),
     error = Palette.Bad, onError = Color.White,
 )
 
@@ -48,7 +48,7 @@ private val LightColors = lightColorScheme(
     primary = Color(0xFFE08600), onPrimary = Color.White,
     secondary = Color(0xFF0E9F8E), onSecondary = Color.White,
     tertiary = Color(0xFF2563EB),
-    background = Color(0xFFF5F7FB), onBackground = Color(0xFF0B1220),
+    background = Color(0xFFF3EFE4), onBackground = Color(0xFF0B1220),
     surface = Color.White, onSurface = Color(0xFF0B1220),
     surfaceVariant = Color(0xFFFFFFFF), onSurfaceVariant = Color(0xFF5B6B8C),
     surfaceContainerHigh = Color(0xFFEAEFF8),
@@ -57,19 +57,20 @@ private val LightColors = lightColorScheme(
 )
 
 private val Sans = FontFamily.SansSerif
+private val Mono = FontFamily.Monospace
 
 private val AppTypography = Typography(
-    displaySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
+    displaySmall = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
+    headlineSmall = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
+    titleLarge = TextStyle(fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = TextStyle(fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
     bodyLarge = TextStyle(fontFamily = Sans, fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = Sans, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = Sans, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.2.sp),
-    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.3.sp),
-    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.4.sp),
+    labelLarge = TextStyle(fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.2.sp),
+    labelMedium = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.3.sp),
+    labelSmall = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.4.sp),
 )
 
 private val AppShapes = Shapes(

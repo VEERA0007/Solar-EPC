@@ -15,6 +15,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.scale
@@ -90,7 +92,7 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
     var welcome by rememberSaveable { mutableStateOf(true) }
 
     Box(Modifier.fillMaxSize()) {
-    AuroraBackground()
+    BlueprintBackground()
     Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent) {
       AnimatedContent(
         targetState = welcome,
@@ -185,8 +187,8 @@ private fun JourneyBar(selected: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             steps.forEachIndexed { i, _ ->
                 val f by animateFloatAsState(if (i <= idx) 1f else 0f, tween(500, easing = FastOutSlowInEasing), label = "seg")
-                Box(Modifier.weight(1f).height(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(f).clip(CircleShape).background(if (i == idx) Palette.sunGradient else Palette.goodGradient))
+                Box(Modifier.weight(1f).height(5.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(if (i == idx) Palette.sunGradient else Palette.goodGradient))
                 }
             }
         }
@@ -199,35 +201,40 @@ private fun JourneyBar(selected: Int) {
     }
 }
 
-/** A floating glass dock: the chosen tab opens out into a pill with its name, the others stay as icons, so seven tabs never feel crowded. */
+/**
+ * The navigation is a steel ladder lying on its side: two rails with bolts, and one rung between rails for every step. The step
+ * you are on is lit, the steps already climbed carry a green mark.
+ */
 @Composable
 private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
-    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f))
-                .border(1.dp, Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.24f), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))), RoundedCornerShape(30.dp))
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Tab.entries.forEachIndexed { i, t ->
-                if (!t.inBar) return@forEachIndexed
+    val steps = Tab.entries.filter { it.inBar }
+    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 10.dp, vertical = 8.dp).height(70.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val railH = 7.dp.toPx(); val r = 2.4.dp.toPx()
+            for (y in listOf(0f, size.height - railH)) {
+                drawRect(Brush.verticalGradient(listOf(SteelLight, SteelMid, SteelDark), y, y + railH), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, railH))
+                var x = 14.dp.toPx(); while (x < size.width) { boltHead(androidx.compose.ui.geometry.Offset(x, y + railH / 2), r); x += 34.dp.toPx() }
+            }
+        }
+        Row(Modifier.fillMaxSize().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            steps.forEachIndexed { k, t ->
+                val i = t.ordinal
                 val on = i == selected || (t == Tab.Finish && selected == Tab.Bom.ordinal)
-                val grow by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = 380f), label = "tab-grow")
-                val bg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else androidx.compose.ui.graphics.Color.Transparent, tween(300), label = "tab-bg")
-                val fg by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(300), label = "tab-fg")
-                Row(
-                    Modifier.weight(1f + 1.5f * grow.coerceIn(0f, 1.2f)).height(46.dp).clip(RoundedCornerShape(24.dp)).background(bg)
-                        .bounceClick { onSelect(i) },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                val idx = if (selected == Tab.Bom.ordinal) steps.lastIndex else selected
+                val done = k < idx
+                val lit by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "rung-lit")
+                val fg by animateColorAsState(if (on) Palette.Ink else if (done) Palette.Good else MaterialTheme.colorScheme.onSurfaceVariant, tween(260), label = "rung-fg")
+                Box(Modifier.width(3.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(SteelDark, SteelLight, SteelDark))))
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().padding(horizontal = 2.dp).clip(CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp))
+                        .background(Palette.sunGradient, alpha = lit).bounceClick { onSelect(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(24.dp).scale(1f + 0.12f * grow))
-                    if (grow > 0.02f) {
-                        androidx.compose.foundation.layout.Spacer(Modifier.width((5f * grow).dp))
-                        Text(t.label, style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = grow.coerceIn(0f, 1f)), maxLines = 1, softWrap = false)
-                    }
+                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(22.dp).scale(1f + 0.18f * lit))
+                    Text(t.label.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = fg, maxLines = 1, softWrap = false)
                 }
             }
+            Box(Modifier.width(3.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(SteelDark, SteelLight, SteelDark))))
         }
     }
 }
