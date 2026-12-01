@@ -9,8 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -106,34 +106,33 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
                 onStart = { vm.newProject(); tab = Tab.Site.ordinal; welcome = false },
                 onContinue = { tab = if (vm.map != null) Tab.Roof.ordinal else Tab.Site.ordinal; welcome = false },
             )
-        } else Column(Modifier.fillMaxSize()) {
-            TopBar(vm, onSettings = { showSettings = true })
-            JourneyBar(tab)
-            Box(Modifier.weight(1f)) {
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        val dir = if (targetState > initialState) 1 else -1
-                        (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { dir * (it / 9) } + fadeIn(tween(300, delayMillis = 90)) +
-                            androidx.compose.animation.scaleIn(tween(420, easing = FastOutSlowInEasing), initialScale = 0.95f))
-                            .togetherWith(slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -dir * (it / 12) } + fadeOut(tween(140)) +
-                                androidx.compose.animation.scaleOut(tween(260), targetScale = 0.97f))
-                    },
-                    label = "tabs",
-                ) { t ->
-                    when (Tab.entries[t]) {
-                        Tab.Site -> SiteScreen(vm, onRoof = { tab = Tab.Roof.ordinal })
-                        Tab.View3D -> View3DScreen(vm)
-                        Tab.Setup -> ProjectScreen(vm, onNext = { tab = Tab.Design.ordinal })
-                        Tab.Roof -> RoofScreen(vm, onDesign = { tab = Tab.Design.ordinal })
-                        Tab.Design -> DesignScreen(vm)
-                        Tab.Shading -> ShadingScreen(vm)
-                        Tab.Finish -> FinishScreen(vm, onBom = { tab = Tab.Bom.ordinal }, onDesign = { tab = Tab.Design.ordinal })
-                        Tab.Bom -> BomScreen(vm, onDesign = { tab = Tab.Design.ordinal })
+        } else Row(Modifier.fillMaxSize()) {
+            ToolRail(tab) { tab = it }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                StatusHud(vm, tab, onSettings = { showSettings = true })
+                Box(Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (slideInVertically(tween(380, easing = FastOutSlowInEasing)) { dir * (it / 10) } + fadeIn(tween(300, delayMillis = 80)))
+                                .togetherWith(slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -dir * (it / 14) } + fadeOut(tween(140)))
+                        },
+                        label = "tabs",
+                    ) { t ->
+                        when (Tab.entries[t]) {
+                            Tab.Site -> SiteScreen(vm, onRoof = { tab = Tab.Roof.ordinal })
+                            Tab.View3D -> View3DScreen(vm)
+                            Tab.Setup -> ProjectScreen(vm, onNext = { tab = Tab.Design.ordinal })
+                            Tab.Roof -> RoofScreen(vm, onDesign = { tab = Tab.Design.ordinal })
+                            Tab.Design -> DesignScreen(vm)
+                            Tab.Shading -> ShadingScreen(vm)
+                            Tab.Finish -> FinishScreen(vm, onBom = { tab = Tab.Bom.ordinal }, onDesign = { tab = Tab.Design.ordinal })
+                            Tab.Bom -> BomScreen(vm, onDesign = { tab = Tab.Design.ordinal })
+                        }
                     }
                 }
             }
-            BottomBar(tab) { tab = it }
         }
       }
     }
@@ -142,99 +141,84 @@ fun SolarFrameApp(vm: AppViewModel = viewModel()) {
     if (showSettings) SettingsDialog(vm, onDismiss = { showSettings = false })
 }
 
+/** A slim instrument strip over the work area, like the header of a CAD tool: step, live design numbers, engine status, settings. */
 @Composable
-private fun TopBar(vm: AppViewModel, onSettings: () -> Unit) {
+private fun StatusHud(vm: AppViewModel, tab: Int, onSettings: () -> Unit) {
     val dot by animateColorAsState(
         when (vm.online) { true -> Palette.Good; false -> Palette.Bad; null -> MaterialTheme.colorScheme.outline },
         tween(500), label = "dot",
     )
+    val sum = (vm.design as? Load.Done)?.value?.summary
+    val step = Tab.entries[tab.coerceIn(0, Tab.entries.size - 1)]
     Row(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
+            .clip(CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Palette.sunGradient), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.WbSunny, null, tint = Palette.Ink, modifier = Modifier.size(20.dp))
-            }
-            Column {
-                Text("SolarFrame", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                    Text(
-                        when (vm.online) {
-                            true -> if (vm.useServer) "Server connected" else "Calculating on this phone"
-                            false -> "Server not reachable"
-                            null -> if (vm.useServer) "Checking server…" else "Starting the engine…"
-                        },
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Column(Modifier.weight(1f)) {
+            Text(vm.project.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(
+                "SHEET ${tab + 1}  ·  ${step.label.uppercase()}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary, maxLines = 1,
+            )
         }
+        Readout("MODULES", sum?.modules?.toString() ?: "–")
+        Readout("kWp", sum?.let { "%.1f".format(it.kwp) } ?: "–")
         Icon(
             Icons.Rounded.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(44.dp).bounceClick(onClick = onSettings).padding(10.dp),
+            modifier = Modifier.size(36.dp).bounceClick(onClick = onSettings).padding(7.dp),
         )
     }
 }
 
-/** Progress through the survey, from site to finish: seven segments that fill as you move along, and the name of the step. */
 @Composable
-private fun JourneyBar(selected: Int) {
-    val steps = Tab.entries.filter { it.inBar }
-    val idx = if (selected == Tab.Bom.ordinal) steps.lastIndex else selected.coerceIn(0, steps.lastIndex)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            steps.forEachIndexed { i, _ ->
-                val f by animateFloatAsState(if (i <= idx) 1f else 0f, tween(500, easing = FastOutSlowInEasing), label = "seg")
-                Box(Modifier.weight(1f).height(5.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(if (i == idx) Palette.sunGradient else Palette.goodGradient))
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            androidx.compose.animation.Crossfade(targetState = steps[idx].label, animationSpec = tween(250), label = "step-name") {
-                Text("Step ${idx + 1} of ${steps.size}  ·  $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            Text("${((idx + 1) * 100 / steps.size)}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+private fun Readout(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
 /**
- * The navigation is a steel ladder lying on its side: two rails with bolts, and one rung between rails for every step. The step
- * you are on is lit, the steps already climbed carry a green mark.
+ * Tool rail down the left edge, as in CAD and solar-design tools: one icon per sheet, the active one lit with a marker bar,
+ * a thin line running through them that fills as the survey moves forward.
  */
 @Composable
-private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
+private fun ToolRail(selected: Int, onSelect: (Int) -> Unit) {
     val steps = Tab.entries.filter { it.inBar }
-    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 10.dp, vertical = 8.dp).height(70.dp)) {
+    val idx = if (selected == Tab.Bom.ordinal) steps.lastIndex else selected.coerceIn(0, steps.lastIndex)
+    Box(
+        Modifier.width(58.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 6.dp, top = 8.dp, bottom = 8.dp)
+            .clip(CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp)),
+    ) {
+        val track = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        val frac by animateFloatAsState(idx / steps.lastIndex.toFloat(), tween(500, easing = FastOutSlowInEasing), label = "rail-fill")
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-            val railH = 7.dp.toPx(); val r = 2.4.dp.toPx()
-            for (y in listOf(0f, size.height - railH)) {
-                drawRect(Brush.verticalGradient(listOf(SteelLight, SteelMid, SteelDark), y, y + railH), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, railH))
-                var x = 14.dp.toPx(); while (x < size.width) { boltHead(androidx.compose.ui.geometry.Offset(x, y + railH / 2), r); x += 34.dp.toPx() }
-            }
+            val x = 8.dp.toPx(); val top = 28.dp.toPx(); val bot = size.height - 28.dp.toPx()
+            drawLine(track, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Offset(x, bot), 2.dp.toPx())
+            drawLine(Palette.Sun, androidx.compose.ui.geometry.Offset(x, top), androidx.compose.ui.geometry.Offset(x, top + (bot - top) * frac), 2.dp.toPx())
         }
-        Row(Modifier.fillMaxSize().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize().padding(vertical = 8.dp), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
             steps.forEachIndexed { k, t ->
-                val i = t.ordinal
-                val on = i == selected || (t == Tab.Finish && selected == Tab.Bom.ordinal)
-                val idx = if (selected == Tab.Bom.ordinal) steps.lastIndex else selected
+                val on = k == idx
                 val done = k < idx
-                val lit by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "rung-lit")
-                val fg by animateColorAsState(if (on) Palette.Ink else if (done) Palette.Good else MaterialTheme.colorScheme.onSurfaceVariant, tween(260), label = "rung-fg")
-                Box(Modifier.width(3.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(SteelDark, SteelLight, SteelDark))))
+                val lit by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 420f), label = "tool-lit")
+                val fg by animateColorAsState(if (on) Palette.Ink else if (done) Palette.Good else MaterialTheme.colorScheme.onSurfaceVariant, tween(260), label = "tool-fg")
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().padding(horizontal = 2.dp).clip(CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp))
-                        .background(Palette.sunGradient, alpha = lit).bounceClick { onSelect(i) },
+                    Modifier.padding(start = 10.dp).size(width = 42.dp, height = 46.dp)
+                        .clip(CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp)).background(Palette.sunGradient, alpha = lit)
+                        .bounceClick { onSelect(t.ordinal) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(22.dp).scale(1f + 0.18f * lit))
-                    Text(t.label.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = fg, maxLines = 1, softWrap = false)
+                    Icon(t.icon, t.label, tint = fg, modifier = Modifier.size(20.dp).scale(1f + 0.15f * lit))
+                    Text(t.label.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.5.sp), color = fg, maxLines = 1, softWrap = false)
                 }
             }
-            Box(Modifier.width(3.dp).fillMaxHeight().background(Brush.horizontalGradient(listOf(SteelDark, SteelLight, SteelDark))))
         }
     }
 }
