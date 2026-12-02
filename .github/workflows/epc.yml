@@ -1,0 +1,105 @@
+name: Build SolarFrame EPC (Flutter)
+
+on:
+  push:
+    branches: [main]
+    paths: ["epc/**", ".github/workflows/epc.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: epc
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/scaffold.sh web
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/scaffold.sh android
+      - run: flutter pub get
+      - run: flutter build apk --release --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
+      - run: cp build/app/outputs/flutter-apk/app-release.apk SolarFrameEPC.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: epc/SolarFrameEPC.apk }
+
+  web:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/scaffold.sh web
+      - run: flutter pub get
+      - run: flutter build web --release --base-href "/SolarFrame/"
+      - run: cd build/web && zip -qr ../../SolarFrameEPC-web.zip .
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: epc/SolarFrameEPC-web.zip }
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: bash tools/scaffold.sh windows
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath SolarFrameEPC-windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: epc/SolarFrameEPC-windows.zip }
+
+  ios:
+    needs: test
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: tools/scaffold.sh ios
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - run: |
+          mkdir Payload && cp -R build/ios/iphoneos/Runner.app Payload/ && zip -qr SolarFrameEPC-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: epc/SolarFrameEPC-ios-unsigned.ipa }
+
+  release:
+    needs: [android, web, windows, ios]
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete epc-latest --yes --cleanup-tag || true
+          gh release create epc-latest $(find dist -type f) --title "SolarFrame EPC (latest build)" \
+            --notes "SolarFrame EPC build ${{ github.run_number }}. Android: install SolarFrameEPC.apk. Windows: unzip and run. Web: unzip and host. iOS: unsigned .ipa for sideloading." --prerelease

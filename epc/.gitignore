@@ -1,0 +1,11 @@
+android/
+ios/
+web/
+windows/
+macos/
+linux/
+build/
+.dart_tool/
+.flutter-plugins*
+.metadata
+pubspec.lock
