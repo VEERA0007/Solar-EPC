@@ -41,7 +41,7 @@ void main() {
     expect(r1.mean, greaterThanOrEqualTo(r0.mean));
   });
   test('section modulus and wind check', () {
-    expect(sectionZ('SHS 60x60x3'), closeTo(17.0, 3.0));
+    expect(sectionZ('SHS 60x60x3'), closeTo(12.4, 1.0));
     final d = DesignData()..roof = [[0.0, 0.0], [20.0, 0.0], [20.0, 12.0], [0.0, 12.0]];
     final st = checkStructure(computeLayout(d, Settings()), Settings());
     expect(st.pressure, closeTo(1.4, 0.2));
