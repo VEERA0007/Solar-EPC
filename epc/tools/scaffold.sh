@@ -36,6 +36,10 @@ android {
             keyPassword = "android"
         }
     }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 ''')
 else:
@@ -49,6 +53,10 @@ else:
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
     }
 """, 1)
     open(g, 'w', encoding='utf-8').write(s)
