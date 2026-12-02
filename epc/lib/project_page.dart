@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'analysis_tab.dart';
 import 'construction.dart';
 import 'design_page.dart';
 import 'main.dart';
@@ -16,7 +17,7 @@ class ProjectPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: ListenableBuilder(
         listenable: store,
         builder: (context, _) => Scaffold(
@@ -45,13 +46,14 @@ class ProjectPage extends StatelessWidget {
                 },
               ),
             ],
-            bottom: const TabBar(tabs: [Tab(text: 'Site'), Tab(text: 'Design'), Tab(text: 'Materials'), Tab(text: 'Build')]),
+            bottom: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [Tab(text: 'Site'), Tab(text: 'Design'), Tab(text: 'Check'), Tab(text: 'Materials'), Tab(text: 'Build')]),
           ),
           body: Builder(builder: (ctx) {
             final tc = DefaultTabController.of(ctx);
             return TabBarView(physics: const NeverScrollableScrollPhysics(), children: [
               SiteTab(project, onDesign: () => tc.animateTo(1)),
-              DesignTab(project, onMaterials: () => tc.animateTo(2)),
+              DesignTab(project, onMaterials: () => tc.animateTo(3)),
+              CheckTab(project),
               MaterialsTab(project),
               ConstructionTab(project),
             ]);

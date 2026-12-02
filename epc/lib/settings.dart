@@ -9,11 +9,12 @@ class Settings {
   bool base = true;
   String purlinSec = 'C 75x40x2.5', rafterSec = 'C 100x50x3', colSec = 'SHS 60x60x3';
   double gst = 18;
+  double wind = 44, cp = 1.2, fy = 250;
 
   Map<String, dynamic> toJson() => {
         'theme': theme, 'company': company, 'wp': wp, 'ml': ml, 'mw': mw, 'landscape': landscape, 'tilt': tilt, 'sunAlt': sunAlt,
         'edge': edge, 'clear': clear, 'h0': h0, 'colSpacing': colSpacing, 'rows': rows, 'maxPerTable': maxPerTable,
-        'perString': perString, 'acRun': acRun, 'base': base, 'purlinSec': purlinSec, 'rafterSec': rafterSec, 'colSec': colSec, 'gst': gst,
+        'perString': perString, 'acRun': acRun, 'base': base, 'purlinSec': purlinSec, 'rafterSec': rafterSec, 'colSec': colSec, 'gst': gst, 'wind': wind, 'cp': cp, 'fy': fy,
       };
 
   void apply(Map<String, dynamic> j) {
@@ -29,5 +30,6 @@ class Settings {
     acRun = d('acRun', acRun); base = (j['base'] ?? base) as bool;
     purlinSec = (j['purlinSec'] ?? purlinSec) as String; rafterSec = (j['rafterSec'] ?? rafterSec) as String;
     colSec = (j['colSec'] ?? colSec) as String; gst = d('gst', gst);
+    wind = d('wind', wind); cp = d('cp', cp); fy = d('fy', fy);
   }
 }
