@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'main.dart';
 import 'models.dart';
 import 'project_page.dart';
+import 'settings_page.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -13,7 +14,7 @@ class HomePage extends StatelessWidget {
   Widget _body(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('SolarFrame EPC')),
+      appBar: AppBar(title: const Text('SolarFrame EPC'), actions: [IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Settings', onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())))]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _newProject(context),
         icon: const Icon(Icons.add),
@@ -51,12 +52,12 @@ class HomePage extends StatelessWidget {
                         if (p.client.isNotEmpty || p.address.isNotEmpty)
                           Text([p.client, p.address].where((e) => e.isNotEmpty).join('  ·  '), style: Theme.of(context).textTheme.bodySmall),
                         const SizedBox(height: 10),
-                        for (final g in const ['Engineering', 'Procurement', 'Construction'])
+                        for (final g in const ['Site', 'Design', 'Materials', 'Build'])
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Row(children: [
                               SizedBox(width: 92, child: Text(g, style: Theme.of(context).textTheme.labelMedium)),
-                              Expanded(child: LinearProgressIndicator(value: p.progress(g), minHeight: 6, borderRadius: BorderRadius.circular(3))),
+                              Expanded(child: LinearProgressIndicator(value: g == 'Site' ? p.siteProgress : g == 'Design' ? p.designProgress : g == 'Materials' ? p.materialsProgress : p.buildProgress, minHeight: 6, borderRadius: BorderRadius.circular(3))),
                             ]),
                           ),
                         Text('${p.kwp.toStringAsFixed(1)} kWp  ·  Quote ${inr(p.quote)}  ·  Balance ${inr(p.balance)}',

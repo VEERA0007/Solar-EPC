@@ -1,3 +1,5 @@
+import 'design.dart';
+
 enum StageStatus { pending, active, done }
 
 class Stage {
@@ -19,6 +21,16 @@ class Stage {
         date: (j['date'] ?? '') as String, notes: (j['notes'] ?? '') as String,
         photos: ((j['photos'] ?? []) as List).map((e) => e.toString()).toList(),
       );
+}
+
+class SitePhoto {
+  String path;
+  String caption;
+  bool video;
+  SitePhoto(this.path, {this.caption = '', this.video = false});
+  Map<String, dynamic> toJson() => {'path': path, 'caption': caption, 'video': video};
+  factory SitePhoto.fromJson(Map<String, dynamic> j) =>
+      SitePhoto(j['path'] as String, caption: (j['caption'] ?? '') as String, video: (j['video'] ?? false) as bool);
 }
 
 class Payment {
@@ -83,6 +95,12 @@ class Project {
   List<Payment> payments;
   List<Dispatch> dispatches;
   List<String> approvals; // log lines
+  List<SitePhoto> photos = [];
+  DesignData design = DesignData();
+  Map<String, Map<String, dynamic>> rates = {}; // BOM key -> {rate, vendor}
+  String vendorMode = 'single'; // single or separate
+  String singleVendor = '';
+  bool poPlaced = false;
   Project({
     required this.id, required this.name, this.client = '', this.phone = '', this.address = '', this.lat, this.lon,
     this.kwp = 0, this.quote = 0, this.payMode = 'full', this.bank = '', this.loanAmount = 0, this.loanStage = 0,
@@ -100,11 +118,7 @@ class Project {
       id: DateTime.now().microsecondsSinceEpoch.toString(), name: name, client: client, phone: phone, address: address,
       lat: lat, lon: lon, kwp: kwp, quote: quote,
     );
-    p.stages = [
-      ...engineeringStages.map((s) => Stage(s, 'Engineering')),
-      ...procurementStages.map((s) => Stage(s, 'Procurement')),
-      ...constructionStages.map((s) => Stage(s, 'Construction')),
-    ];
+    p.stages = constructionStages.map((s) => Stage(s, 'Construction')).toList();
     p.resetMilestones();
     return p;
   }
@@ -125,7 +139,14 @@ class Project {
     return l.where((s) => s.status == StageStatus.done).length / l.length;
   }
 
-  double get overall => stages.isEmpty ? 0 : stages.where((s) => s.status == StageStatus.done).length / stages.length;
+  double get siteProgress => ((photos.isNotEmpty ? 0.5 : 0.0) + (lat != null ? 0.5 : 0.0));
+  double get designProgress => (design.scaled || design.photo.isEmpty ? 0.25 : 0.0) + (design.roof.length >= 3 ? 0.75 : 0.0);
+  double get materialsProgress =>
+      (design.roof.length >= 3 ? 0.25 : 0.0) + (approvals.any((a) => a.startsWith('Level 1 · Approved')) ? 0.25 : 0.0) +
+      (approvals.any((a) => a.startsWith('Level 2 · Approved')) ? 0.25 : 0.0) + (poPlaced ? 0.25 : 0.0);
+  double get buildProgress => progress('Construction');
+  double get overall => (siteProgress + designProgress + materialsProgress + buildProgress) / 4;
+  double get overallStages => stages.isEmpty ? 0 : stages.where((s) => s.status == StageStatus.done).length / stages.length;
   double get received => payments.where((p) => p.received).fold(0.0, (a, p) => a + p.amount);
   double get balance => quote - received;
 
@@ -134,8 +155,23 @@ class Project {
         'quote': quote, 'payMode': payMode, 'bank': bank, 'loanAmount': loanAmount, 'loanStage': loanStage,
         'stages': stages.map((e) => e.toJson()).toList(), 'payments': payments.map((e) => e.toJson()).toList(),
         'dispatches': dispatches.map((e) => e.toJson()).toList(), 'approvals': approvals,
+        'photos': photos.map((e) => e.toJson()).toList(), 'design': design.toJson(), 'rates': rates,
+        'vendorMode': vendorMode, 'singleVendor': singleVendor, 'poPlaced': poPlaced,
       };
-  factory Project.fromJson(Map<String, dynamic> j) => Project(
+  factory Project.fromJson(Map<String, dynamic> j) {
+    final p = _fromJson(j);
+    p.photos = ((j['photos'] ?? []) as List).map((e) => SitePhoto.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+    if (j['design'] != null) p.design = DesignData.fromJson(Map<String, dynamic>.from(j['design'] as Map));
+    p.rates = {
+      for (final e in ((j['rates'] ?? {}) as Map).entries) e.key.toString(): Map<String, dynamic>.from(e.value as Map),
+    };
+    p.vendorMode = (j['vendorMode'] ?? 'single') as String;
+    p.singleVendor = (j['singleVendor'] ?? '') as String;
+    p.poPlaced = (j['poPlaced'] ?? false) as bool;
+    return p;
+  }
+
+  static Project _fromJson(Map<String, dynamic> j) => Project(
         id: j['id'] as String, name: j['name'] as String, client: (j['client'] ?? '') as String, phone: (j['phone'] ?? '') as String,
         address: (j['address'] ?? '') as String, lat: (j['lat'] as num?)?.toDouble(), lon: (j['lon'] as num?)?.toDouble(),
         kwp: ((j['kwp'] ?? 0) as num).toDouble(), quote: ((j['quote'] ?? 0) as num).toDouble(),

@@ -15,14 +15,14 @@ class EpcApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const amber = Color(0xFFFFB020);
-    return MaterialApp(
+    return ListenableBuilder(listenable: store, builder: (context, _) => MaterialApp(
       title: 'SolarFrame EPC',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
+      themeMode: store.settings.theme == 1 ? ThemeMode.light : store.settings.theme == 2 ? ThemeMode.dark : ThemeMode.system,
       theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: amber, brightness: Brightness.light)),
       darkTheme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: amber, brightness: Brightness.dark)),
       home: const Gate(),
-    );
+    ));
   }
 }
 

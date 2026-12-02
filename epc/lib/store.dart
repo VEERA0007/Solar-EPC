@@ -2,16 +2,22 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models.dart';
+import 'settings.dart';
 
 class Store extends ChangeNotifier {
   List<Project> projects = [];
   bool permsAsked = false;
   bool ready = false;
+  final Settings settings = Settings();
   SharedPreferences? _p;
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     permsAsked = _p!.getBool('permsAsked') ?? false;
+    final rs = _p!.getString('settings');
+    if (rs != null) {
+      try { settings.apply(Map<String, dynamic>.from(jsonDecode(rs) as Map)); } catch (_) {}
+    }
     final raw = _p!.getString('projects');
     if (raw != null) {
       try {
@@ -38,6 +44,11 @@ class Store extends ChangeNotifier {
   void remove(Project p) {
     projects.removeWhere((e) => e.id == p.id);
     save();
+  }
+
+  void saveSettings() {
+    _p?.setString('settings', jsonEncode(settings.toJson()));
+    notifyListeners();
   }
 
   void save() {

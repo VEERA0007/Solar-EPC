@@ -3,8 +3,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'construction.dart';
+import 'design_page.dart';
 import 'main.dart';
+import 'materials.dart';
 import 'models.dart';
+import 'site_tab.dart';
 
 class ProjectPage extends StatelessWidget {
   final Project project;
@@ -13,7 +16,7 @@ class ProjectPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: ListenableBuilder(
         listenable: store,
         builder: (context, _) => Scaffold(
@@ -28,7 +31,7 @@ class ProjectPage extends StatelessWidget {
                     context: context,
                     builder: (c) => AlertDialog(
                       title: const Text('Delete this project?'),
-                      content: const Text('Stages, payments and dispatch records will be removed from this device.'),
+                      content: const Text('Photos, design, payments and dispatch records will be removed from this device.'),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
                         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
@@ -42,123 +45,21 @@ class ProjectPage extends StatelessWidget {
                 },
               ),
             ],
-            bottom: const TabBar(tabs: [
-              Tab(text: 'Engineering'), Tab(text: 'Procurement'), Tab(text: 'Construction'),
-            ]),
+            bottom: const TabBar(tabs: [Tab(text: 'Site'), Tab(text: 'Design'), Tab(text: 'Materials'), Tab(text: 'Build')]),
           ),
-          body: TabBarView(children: [
-            _EngineeringTab(project),
-            _ProcurementTab(project),
-            ConstructionTab(project),
-          ]),
+          body: Builder(builder: (ctx) {
+            final tc = DefaultTabController.of(ctx);
+            return TabBarView(physics: const NeverScrollableScrollPhysics(), children: [
+              SiteTab(project, onDesign: () => tc.animateTo(1)),
+              DesignTab(project, onMaterials: () => tc.animateTo(2)),
+              MaterialsTab(project),
+              ConstructionTab(project),
+            ]);
+          }),
         ),
       ),
     );
   }
-}
-
-class _EngineeringTab extends StatelessWidget {
-  final Project p;
-  const _EngineeringTab(this.p);
-  @override
-  Widget build(BuildContext context) {
-    return ListView(padding: const EdgeInsets.all(12), children: [
-      Card(
-        child: ListTile(
-          leading: const Icon(Icons.place),
-          title: Text(p.lat == null ? 'Location not pinned' : '${p.lat!.toStringAsFixed(5)}, ${p.lon!.toStringAsFixed(5)}'),
-          subtitle: Text(p.address.isEmpty ? 'No address' : p.address),
-        ),
-      ),
-      const _Note('Site survey, roof drawing, 3D and shading run in the SolarFrame survey app today. This checklist tracks the engineering sheets for the project; the survey tools move into this app next.'),
-      StageList(p, 'Engineering'),
-    ]);
-  }
-}
-
-class _ProcurementTab extends StatelessWidget {
-  final Project p;
-  const _ProcurementTab(this.p);
-  @override
-  Widget build(BuildContext context) {
-    return ListView(padding: const EdgeInsets.all(12), children: [
-      const _Note('This checklist follows the purchase from the design to the purchase order. Vendor comparison and the material list from the structure come next.'),
-      StageList(p, 'Procurement'),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Approvals', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            if (p.approvals.isEmpty) const Text('No approvals recorded yet.'),
-            for (final a in p.approvals) Text('•  $a'),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
-              for (final lvl in const ['Level 1', 'Level 2'])
-                OutlinedButton(
-                  onPressed: () => _approve(context, lvl),
-                  child: Text('Record $lvl'),
-                ),
-            ]),
-          ]),
-        ),
-      ),
-    ]);
-  }
-
-  Future<void> _approve(BuildContext context, String level) async {
-    final who = TextEditingController();
-    String role = 'Manager';
-    String result = 'Approved';
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: Text('$level approval'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: who, decoration: const InputDecoration(labelText: 'Name')),
-            const SizedBox(height: 8),
-            DropdownButton<String>(
-              isExpanded: true, value: role,
-              items: const ['MD', 'CEO', 'Head of sales', 'Manager'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-              onChanged: (v) => setS(() => role = v ?? role),
-            ),
-            DropdownButton<String>(
-              isExpanded: true, value: result,
-              items: const ['Approved', 'Rejected', 'Needs changes'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-              onChanged: (v) => setS(() => result = v ?? result),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
-      ),
-    );
-    if (ok == true) {
-      p.approvals.add('$level · $result · ${who.text.trim().isEmpty ? role : '${who.text.trim()} ($role)'} · ${today()}');
-      if (result == 'Approved') {
-        for (final s in p.stages) {
-          if (s.group == 'Procurement' && s.name == '$level approval') {
-            s.status = StageStatus.done;
-            s.date = today();
-          }
-        }
-      }
-      store.save();
-    }
-  }
-}
-
-class _Note extends StatelessWidget {
-  final String text;
-  const _Note(this.text);
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-        child: Text(text, style: Theme.of(context).textTheme.bodySmall),
-      );
 }
 
 /// A tappable checklist of stages for one group. Tap the icon to move a stage along, tap the row to add notes and photos.

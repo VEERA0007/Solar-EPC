@@ -26,15 +26,15 @@ Future<void> shareDpr(Project p) async {
         ['Location', p.lat == null ? '-' : '${p.lat!.toStringAsFixed(5)}, ${p.lon!.toStringAsFixed(5)}'],
         ['System size', '${p.kwp.toStringAsFixed(2)} kWp'], ['Quotation value', inr(p.quote)],
         ['Payment mode', p.payMode == 'loan' ? 'Loan (${p.bank.isEmpty ? 'bank not set' : p.bank}, ${inr(p.loanAmount)})' : 'Full payment'],
-        ['Overall progress', '${(p.overall * 100).round()}%'],
+        ['Photos on file', '${p.photos.length}'], ['Overall progress', '${(p.overall * 100).round()}%'],
       ]),
-      for (final g in const ['Engineering', 'Procurement', 'Construction']) ...[
+      for (final g in const ['Construction']) ...[
         h('$g  (${(p.progress(g) * 100).round()}%)'),
         table(['Stage', 'Status', 'Date', 'Notes'], [
           for (final s in p.group(g)) [s.name, _mark(s.status), s.date, s.notes],
         ]),
       ],
-      if (p.approvals.isNotEmpty) ...[h('Approvals'), for (final a in p.approvals) pw.Text(a, style: const pw.TextStyle(fontSize: 9))],
+      if (p.approvals.isNotEmpty) ...[h('Procurement approvals'), for (final a in p.approvals) pw.Text(a, style: const pw.TextStyle(fontSize: 9))],
       h('Payments'),
       table(['Milestone', 'Amount', 'Received'], [
         for (final x in p.payments) [x.label, inr(x.amount), x.received ? 'Yes ${x.date}' : 'No'],
