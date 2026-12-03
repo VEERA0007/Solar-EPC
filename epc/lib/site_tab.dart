@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'main.dart';
 import 'design.dart';
+import 'map_page.dart';
 import 'models.dart';
 
 Future<String> keepFile(XFile f) async {
@@ -58,6 +59,19 @@ class SiteTab extends StatelessWidget {
           title: Text(p.lat == null ? 'Pin the site' : '${p.lat!.toStringAsFixed(5)}, ${p.lon!.toStringAsFixed(5)}'),
           subtitle: Text(p.address.isEmpty ? 'Stand on the roof or at the site and tap Pin' : p.address),
           trailing: FilledButton.tonal(onPressed: _locate, child: Text(p.lat == null ? 'Pin' : 'Update')),
+        ),
+      ),
+      Card(
+        color: Theme.of(context).colorScheme.primaryContainer,
+        child: ListTile(
+          leading: const Icon(Icons.satellite_alt),
+          title: const Text('Find the roof on the satellite map'),
+          subtitle: const Text('Zoom in, pick the building, and its outline and the buildings around it become the design.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => MapPage(project: p)));
+            if (done == true) onDesign();
+          },
         ),
       ),
       Card(

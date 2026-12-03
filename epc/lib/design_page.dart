@@ -221,7 +221,7 @@ class _DesignTabState extends State<DesignTab> {
             width: w, height: h,
             child: GestureDetector(
               onTapUp: (t) => _tap(t.localPosition / k),
-              child: CustomPaint(painter: PlanPainter(img, d, L, store.settings, k, scalePts, corner, Theme.of(context).colorScheme.primary)),
+              child: CustomPaint(painter: PlanPainter(d.photo.isEmpty ? null : img, d, L, store.settings, k, scalePts, corner, Theme.of(context).colorScheme.primary)),
             ),
           ),
         ),
